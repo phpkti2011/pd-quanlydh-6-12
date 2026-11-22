@@ -205,6 +205,12 @@ export interface SalesCommissionResult {
   group_order_count?: number;       // Tổng số đơn hoàn thành của nhóm
   group_comm_sales?: number;        // Thưởng nhóm khoảng 1: chia theo doanh số
   group_comm_orders?: number;       // Thưởng nhóm khoảng 2: chia theo số đơn
+  // Hoa hồng ngoài giờ (calculate_sales_commission, setup_sales_overtime.sql)
+  overtime_sales?: number;          // Doanh số chưa VAT các đơn ngoài giờ của NVKD (đã nằm trong personal_sales)
+  overtime_order_count?: number;    // Số đơn ngoài giờ của NVKD
+  overtime_rate?: number;           // % hoa hồng ngoài giờ (3 = 3%)
+  overtime_comm?: number;           // Hoa hồng ngoài giờ = overtime_sales × overtime_rate / 100 (đã nằm trong total_comm)
+  group_overtime_sales?: number;    // Doanh số ngoài giờ của cả nhóm (đã trừ khỏi quỹ thưởng nhóm)
 }
 
 export interface StaffCommissionResult {

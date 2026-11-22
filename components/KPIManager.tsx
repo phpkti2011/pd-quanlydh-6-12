@@ -4,6 +4,7 @@ import { supabase } from '../services/supabaseClient';
 import { commissionService } from '../services/commissionService';
 import { Profile, SalesTarget, CommissionPolicy, ProductionTierSummary } from '../types';
 import { COLORS } from '../constants';
+import SalesOvertimeConfig from './SalesOvertimeConfig';
 
 interface KPIManagerProps {
     isOpen: boolean;
@@ -328,7 +329,10 @@ const KPIManager: React.FC<KPIManagerProps> = ({ isOpen, onClose }) => {
                     {activeTab === 'production' ? (
                         <ProductionTierTab month={selectedMonth} year={selectedYear} copyTrigger={productionCopyTrigger} />
                     ) : activeTab === 'sales' ? (
-                        <SalesTierTable employees={employees} commissionTiers={commissionTiers} setCommissionTiers={setCommissionTiers} />
+                        <>
+                            <SalesTierTable employees={employees} commissionTiers={commissionTiers} setCommissionTiers={setCommissionTiers} />
+                            <SalesOvertimeConfig />
+                        </>
                     ) : activeTab === 'employees' ? (
                         <table className="w-full text-sm">
                             <thead className="bg-gray-100 text-gray-600 border-b">

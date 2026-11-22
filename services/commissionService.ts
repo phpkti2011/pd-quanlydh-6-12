@@ -128,14 +128,39 @@ export const commissionService = {
             .eq('sales_rep_id', profile.id)
             .order('completed_at', { ascending: false });
 
+        // Đơn ngoài giờ: do CSDL quyết định (is_sales_overtime), không tự tính giờ ở đây.
+        // Lỗi (vd chưa chạy SQL) thì coi như không có đơn nào ngoài giờ, không làm hỏng danh sách.
+        const overtimeIds = await commissionService.getSalesOvertimeOrderIds(startDate, endDate, salesRepName);
+
         // Merge and deduplicate
         const allOrders = [...(oldOrders || []), ...(newOrders || [])];
         const seen = new Set<string>();
-        return allOrders.filter(o => {
-            if (seen.has(o.id)) return false;
-            seen.add(o.id);
-            return true;
+        return allOrders
+            .filter(o => {
+                if (seen.has(o.id)) return false;
+                seen.add(o.id);
+                return true;
+            })
+            .map(o => ({ ...o, is_overtime: overtimeIds.has(o.id) }));
+    },
+
+    /**
+     * Id các đơn ngoài giờ (19h-8h, Chủ nhật, ngày lễ) trong kỳ — từ RPC get_sales_overtime_order_ids.
+     */
+    getSalesOvertimeOrderIds: async (startDate: string, endDate: string, salesRepName?: string): Promise<Set<string>> => {
+        if (!supabase) return new Set();
+
+        const { data, error } = await supabase.rpc('get_sales_overtime_order_ids', {
+            p_start_date: startDate,
+            p_end_date: endDate,
+            p_sales_rep_name: salesRepName || null
         });
+
+        if (error) {
+            console.error('getSalesOvertimeOrderIds Error:', error);
+            return new Set();
+        }
+        return new Set((data || []).map((r: { order_id: string }) => r.order_id));
     },
 
     /**

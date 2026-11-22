@@ -10,6 +10,9 @@ interface Props {
     currentUserName?: string;
 }
 
+// completed_order_count chỉ là số đơn CHIA QUỸ (không gồm đơn ngoài giờ) → cộng lại để ra tổng số đơn.
+const totalOrderCount = (r: SalesCommissionResult) => (r.completed_order_count || 0) + (r.overtime_order_count || 0);
+
 const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRole, currentUserName }) => {
     const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
     const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
@@ -132,6 +135,7 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                 <th className="px-6 py-3 text-right text-xs font-bold text-gray-600 uppercase tracking-wider">Số đơn</th>
                                 <th className="px-6 py-3 text-right text-xs font-bold text-green-600 uppercase tracking-wider">Hoa hồng CN</th>
                                 <th className="px-6 py-3 text-right text-xs font-bold text-blue-600 uppercase tracking-wider">Thưởng Nhóm</th>
+                                <th className="px-6 py-3 text-right text-xs font-bold text-orange-600 uppercase tracking-wider">HH Ngoài giờ</th>
                                 <th className="px-6 py-3 text-right text-xs font-bold text-pink-700 uppercase tracking-wider">Tổng Thưởng</th>
                             </tr>
                         </thead>
@@ -151,15 +155,18 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                             {item.sales_rep_name} <i className="fa-solid fa-circle-info text-gray-300 group-hover:text-pink-400 ml-2 text-xs"></i>
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-700 font-medium">{(item.completed_sales || item.personal_sales)?.toLocaleString('vi-VN')} đ</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">{item.completed_order_count || '-'}</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-500">{totalOrderCount(item) || '-'}</td>
                                         <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-green-600 font-medium">{item.personal_comm?.toLocaleString('vi-VN')} đ</td>
                                         <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-blue-600">{item.group_comm?.toLocaleString('vi-VN')} đ</td>
-                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-pink-700 font-bold text-base">{((item.personal_comm || 0) + (item.group_comm || 0)).toLocaleString('vi-VN')} đ</td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-orange-600">
+                                            {(item.overtime_comm || 0) > 0 ? `${item.overtime_comm?.toLocaleString('vi-VN')} đ` : '-'}
+                                        </td>
+                                        <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-pink-700 font-bold text-base">{(item.total_comm ?? ((item.personal_comm || 0) + (item.group_comm || 0))).toLocaleString('vi-VN')} đ</td>
                                     </tr>
                                 ))
                             ) : (
                                 <tr>
-                                    <td colSpan={6} className="px-6 py-12 text-center text-gray-400 italic">
+                                    <td colSpan={7} className="px-6 py-12 text-center text-gray-400 italic">
                                         {loading ? 'Đang tính toán...' : 'Chưa có dữ liệu tính thưởng cho tháng này.'}
                                     </td>
                                 </tr>
@@ -170,10 +177,11 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                 <tr>
                                     <td className="px-6 py-3 text-gray-700">Tổng cộng</td>
                                     <td className="px-6 py-3 text-right text-gray-700">{results.reduce((sum, i) => sum + (i.completed_sales || i.personal_sales || 0), 0).toLocaleString('vi-VN')} đ</td>
-                                    <td className="px-6 py-3 text-right text-gray-500">{results.reduce((sum, i) => sum + (i.completed_order_count || 0), 0)}</td>
+                                    <td className="px-6 py-3 text-right text-gray-500">{results.reduce((sum, i) => sum + totalOrderCount(i), 0)}</td>
                                     <td className="px-6 py-3 text-right text-green-700">{results.reduce((sum, i) => sum + (i.personal_comm || 0), 0).toLocaleString('vi-VN')} đ</td>
                                     <td className="px-6 py-3 text-right text-blue-700">{results.reduce((sum, i) => sum + (i.group_comm || 0), 0).toLocaleString('vi-VN')} đ</td>
-                                    <td className="px-6 py-3 text-right text-pink-700 text-lg">{results.reduce((sum, i) => sum + (i.personal_comm || 0) + (i.group_comm || 0), 0).toLocaleString('vi-VN')} đ</td>
+                                    <td className="px-6 py-3 text-right text-orange-600">{results.reduce((sum, i) => sum + (i.overtime_comm || 0), 0).toLocaleString('vi-VN')} đ</td>
+                                    <td className="px-6 py-3 text-right text-pink-700 text-lg">{results.reduce((sum, i) => sum + (i.total_comm ?? ((i.personal_comm || 0) + (i.group_comm || 0))), 0).toLocaleString('vi-VN')} đ</td>
                                 </tr>
                             </tfoot>
                         )}
@@ -194,6 +202,9 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                         </div>
                     )}
                     <div>* Quỹ thưởng nhóm: <span className="font-bold text-gray-700">{Math.round(results[0]?.group_bonus_fund || 0).toLocaleString('vi-VN')} đ</span></div>
+                    {(results[0]?.group_overtime_sales || 0) > 0 && (
+                        <div>* Doanh số ngoài giờ của nhóm (đã trừ khỏi quỹ): <span className="font-bold text-gray-700">{Math.round(results[0].group_overtime_sales || 0).toLocaleString('vi-VN')} đ</span></div>
+                    )}
                 </div>}
 
                 <div className="mt-6 border-t border-gray-100 pt-4 text-xs text-gray-500">
@@ -208,9 +219,10 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                     <h4 className="font-bold text-gray-700 mb-2 uppercase">Công thức tính thưởng:</h4>
                     <div className="space-y-1">
                         <p><strong className="text-gray-900">1. Hoa hồng Cá nhân:</strong> Doanh số hoàn thành × % Hoa hồng (Theo bậc thang cá nhân)</p>
-                        <p><strong className="text-gray-900">2. Thưởng Nhóm:</strong> chỉ có khi doanh số nhóm (chưa VAT) đạt chỉ tiêu ở Thiết lập KPI. Quỹ = Doanh số nhóm × % thưởng, chia đôi:</p>
+                        <p><strong className="text-gray-900">2. Thưởng Nhóm:</strong> chỉ có khi doanh số nhóm (chưa VAT, gồm cả đơn ngoài giờ) đạt chỉ tiêu ở Thiết lập KPI. Quỹ = (Doanh số nhóm − Doanh số ngoài giờ) × % thưởng, chia đôi (đều đã bỏ đơn ngoài giờ):</p>
                         <p className="pl-4">- Khoảng 1: (Quỹ ÷ 2) × (Doanh số cá nhân ÷ Doanh số nhóm)</p>
                         <p className="pl-4">- Khoảng 2: (Quỹ ÷ 2) × (Số đơn cá nhân ÷ Số đơn nhóm)</p>
+                        <p><strong className="text-gray-900">3. Hoa hồng Ngoài giờ:</strong> đơn tạo từ 19h đến 8h sáng hôm sau, Chủ nhật hoặc ngày lễ được cộng thêm {results[0]?.overtime_rate ?? 3}% doanh số chưa VAT của chính đơn đó. Đơn ngoài giờ vẫn nằm trong doanh số cá nhân để xác định mốc hoa hồng.</p>
                     </div>
                 </div>
 
@@ -229,7 +241,10 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                             </h3>
                             <div className="text-sm text-gray-500 mb-4">
                                 Doanh số cá nhân: <span className="font-bold text-gray-800">{selectedItem.personal_sales?.toLocaleString('vi-VN')} đ</span>
-                                {' · '}{selectedItem.completed_order_count || 0} đơn
+                                {' · '}{totalOrderCount(selectedItem)} đơn
+                                {(selectedItem.overtime_order_count || 0) > 0 && (
+                                    <span className="text-orange-600"> (trong đó {selectedItem.overtime_order_count} đơn ngoài giờ)</span>
+                                )}
                             </div>
 
                             {/* Tabs */}
@@ -390,7 +405,10 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                             </span>
                                         </div>
                                         <div className="flex justify-between">
-                                            <span className="text-gray-600">Quỹ thưởng nhóm ({selectedItem.group_rate || 0}% doanh số nhóm):</span>
+                                            <span className="text-gray-600">
+                                                Quỹ thưởng nhóm ({selectedItem.group_rate || 0}% doanh số nhóm
+                                                {(selectedItem.group_overtime_sales || 0) > 0 ? `, đã trừ ${Math.round(selectedItem.group_overtime_sales || 0).toLocaleString('vi-VN')} đ ngoài giờ` : ''}):
+                                            </span>
                                             <span className="font-bold text-blue-600">
                                                 {Math.round(selectedItem.group_bonus_fund || 0).toLocaleString('vi-VN')} đ
                                             </span>
@@ -399,7 +417,7 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                             <div>
                                                 <div className="text-gray-600 mb-1">Khoảng 1: chia theo doanh số (một nửa quỹ)</div>
                                                 <div className="font-mono text-xs bg-white p-2 rounded border text-center text-gray-700">
-                                                    ({Math.round(selectedItem.group_bonus_fund || 0).toLocaleString('vi-VN')} ÷ 2) × ({Math.round(selectedItem.personal_sales || 0).toLocaleString('vi-VN')} ÷ {Math.round(selectedItem.group_sales_total || 0).toLocaleString('vi-VN')})
+                                                    ({Math.round(selectedItem.group_bonus_fund || 0).toLocaleString('vi-VN')} ÷ 2) × ({Math.round((selectedItem.personal_sales || 0) - (selectedItem.overtime_sales || 0)).toLocaleString('vi-VN')} ÷ {Math.round((selectedItem.group_sales_total || 0) - (selectedItem.group_overtime_sales || 0)).toLocaleString('vi-VN')})
                                                 </div>
                                                 <div className="flex justify-between mt-1 font-bold text-blue-700">
                                                     <span>Khoảng 1:</span>
@@ -422,6 +440,38 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                             </div>
                                         </div>
                                     </div>
+                                </div>
+
+                                {/* 3. Overtime Commission Detail */}
+                                <div>
+                                    <h4 className="font-bold text-orange-600 mb-2 flex items-center gap-2">
+                                        <i className="fa-solid fa-moon"></i> 3. Hoa hồng Ngoài giờ
+                                    </h4>
+                                    <div className="bg-orange-50 rounded border border-orange-100 p-4 text-sm space-y-2">
+                                        <div className="text-xs text-gray-500">
+                                            Đơn tạo từ 19h đến 8h sáng hôm sau, Chủ nhật hoặc ngày lễ. Cộng thêm {selectedItem.overtime_rate ?? 3}% doanh số chưa VAT của chính đơn đó (đơn vẫn tính vào doanh số cá nhân để xác định mốc ở mục 1).
+                                        </div>
+                                        <div className="flex justify-between">
+                                            <span className="text-gray-600">Số đơn ngoài giờ:</span>
+                                            <span className="font-bold">{selectedItem.overtime_order_count || 0}</span>
+                                        </div>
+                                        <div className="flex justify-between">
+                                            <span className="text-gray-600">Doanh số ngoài giờ (chưa VAT):</span>
+                                            <span className="font-bold">{Math.round(selectedItem.overtime_sales || 0).toLocaleString('vi-VN')} đ</span>
+                                        </div>
+                                        <div className="font-mono text-xs bg-white p-2 rounded border text-center text-gray-700">
+                                            {Math.round(selectedItem.overtime_sales || 0).toLocaleString('vi-VN')} × {selectedItem.overtime_rate ?? 3}%
+                                        </div>
+                                        <div className="flex justify-between font-bold text-base text-orange-700 border-t border-orange-200 pt-2">
+                                            <span>Thực nhận:</span>
+                                            <span>{Math.round(selectedItem.overtime_comm || 0).toLocaleString('vi-VN')} đ</span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="flex justify-between font-bold text-lg text-pink-700 border-t pt-3">
+                                    <span>Tổng thưởng (1 + 2 + 3):</span>
+                                    <span>{Math.round(selectedItem.total_comm || 0).toLocaleString('vi-VN')} đ</span>
                                 </div>
                             </div>}
 
@@ -452,7 +502,12 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                                     {repOrders.map((order: any, idx: number) => (
                                                         <tr key={order.id} className="hover:bg-gray-50">
                                                             <td className="px-3 py-2 text-gray-400">{idx + 1}</td>
-                                                            <td className="px-3 py-2 font-medium text-gray-800">{order.order_code}</td>
+                                                            <td className="px-3 py-2 font-medium text-gray-800">
+                                                                {order.order_code}
+                                                                {order.is_overtime && (
+                                                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 text-[10px] font-bold">Ngoài giờ</span>
+                                                                )}
+                                                            </td>
                                                             <td className="px-3 py-2 text-gray-600">{order.customer?.name || '-'}</td>
                                                             <td className="px-3 py-2 text-right font-medium text-gray-800">{order.total_amount_pre_vat?.toLocaleString('vi-VN')} đ</td>
                                                             <td className="px-3 py-2 text-center">
