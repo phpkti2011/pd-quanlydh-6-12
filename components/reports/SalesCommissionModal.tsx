@@ -203,7 +203,7 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                     )}
                     <div>* Quỹ thưởng nhóm: <span className="font-bold text-gray-700">{Math.round(results[0]?.group_bonus_fund || 0).toLocaleString('vi-VN')} đ</span></div>
                     {(results[0]?.group_overtime_sales || 0) > 0 && (
-                        <div>* Doanh số ngoài giờ của nhóm (đã trừ khỏi quỹ): <span className="font-bold text-gray-700">{Math.round(results[0].group_overtime_sales || 0).toLocaleString('vi-VN')} đ</span></div>
+                        <div>* Doanh số ngoài giờ đã duyệt của nhóm (đã trừ khỏi quỹ): <span className="font-bold text-gray-700">{Math.round(results[0].group_overtime_sales || 0).toLocaleString('vi-VN')} đ</span></div>
                     )}
                 </div>}
 
@@ -222,7 +222,7 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                         <p><strong className="text-gray-900">2. Thưởng Nhóm:</strong> chỉ có khi doanh số nhóm (chưa VAT, gồm cả đơn ngoài giờ) đạt chỉ tiêu ở Thiết lập KPI. Quỹ = (Doanh số nhóm − Doanh số ngoài giờ) × % thưởng, chia đôi (đều đã bỏ đơn ngoài giờ):</p>
                         <p className="pl-4">- Khoảng 1: (Quỹ ÷ 2) × (Doanh số cá nhân ÷ Doanh số nhóm)</p>
                         <p className="pl-4">- Khoảng 2: (Quỹ ÷ 2) × (Số đơn cá nhân ÷ Số đơn nhóm)</p>
-                        <p><strong className="text-gray-900">3. Hoa hồng Ngoài giờ:</strong> đơn tạo từ 19h đến 8h sáng hôm sau, Chủ nhật hoặc ngày lễ được cộng thêm {results[0]?.overtime_rate ?? 3}% doanh số chưa VAT của chính đơn đó. Đơn ngoài giờ vẫn nằm trong doanh số cá nhân để xác định mốc hoa hồng.</p>
+                        <p><strong className="text-gray-900">3. Hoa hồng Ngoài giờ:</strong> đơn tạo từ 19h đến 8h sáng hôm sau, Chủ nhật hoặc ngày lễ <strong>và được Admin duyệt</strong> được cộng thêm {results[0]?.overtime_rate ?? 3}% doanh số chưa VAT của chính đơn đó. Đơn đã duyệt vẫn nằm trong doanh số cá nhân để xác định mốc hoa hồng. Đơn chưa duyệt tính như đơn thường.</p>
                     </div>
                 </div>
 
@@ -243,7 +243,7 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                 Doanh số cá nhân: <span className="font-bold text-gray-800">{selectedItem.personal_sales?.toLocaleString('vi-VN')} đ</span>
                                 {' · '}{totalOrderCount(selectedItem)} đơn
                                 {(selectedItem.overtime_order_count || 0) > 0 && (
-                                    <span className="text-orange-600"> (trong đó {selectedItem.overtime_order_count} đơn ngoài giờ)</span>
+                                    <span className="text-orange-600"> (trong đó {selectedItem.overtime_order_count} đơn ngoài giờ đã duyệt)</span>
                                 )}
                             </div>
 
@@ -449,14 +449,14 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                     </h4>
                                     <div className="bg-orange-50 rounded border border-orange-100 p-4 text-sm space-y-2">
                                         <div className="text-xs text-gray-500">
-                                            Đơn tạo từ 19h đến 8h sáng hôm sau, Chủ nhật hoặc ngày lễ. Cộng thêm {selectedItem.overtime_rate ?? 3}% doanh số chưa VAT của chính đơn đó (đơn vẫn tính vào doanh số cá nhân để xác định mốc ở mục 1).
+                                            Đơn tạo từ 19h đến 8h sáng hôm sau, Chủ nhật hoặc ngày lễ và <strong>đã được Admin duyệt</strong>. Cộng thêm {selectedItem.overtime_rate ?? 3}% doanh số chưa VAT của chính đơn đó (đơn vẫn tính vào doanh số cá nhân để xác định mốc ở mục 1). Đơn chưa duyệt không nằm ở đây, xem nhãn "Chưa duyệt" ở tab Danh sách đơn hàng.
                                         </div>
                                         <div className="flex justify-between">
-                                            <span className="text-gray-600">Số đơn ngoài giờ:</span>
+                                            <span className="text-gray-600">Số đơn ngoài giờ đã duyệt:</span>
                                             <span className="font-bold">{selectedItem.overtime_order_count || 0}</span>
                                         </div>
                                         <div className="flex justify-between">
-                                            <span className="text-gray-600">Doanh số ngoài giờ (chưa VAT):</span>
+                                            <span className="text-gray-600">Doanh số ngoài giờ đã duyệt (chưa VAT):</span>
                                             <span className="font-bold">{Math.round(selectedItem.overtime_sales || 0).toLocaleString('vi-VN')} đ</span>
                                         </div>
                                         <div className="font-mono text-xs bg-white p-2 rounded border text-center text-gray-700">
@@ -504,8 +504,11 @@ const SalesCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                                             <td className="px-3 py-2 text-gray-400">{idx + 1}</td>
                                                             <td className="px-3 py-2 font-medium text-gray-800">
                                                                 {order.order_code}
-                                                                {order.is_overtime && (
-                                                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 text-[10px] font-bold">Ngoài giờ</span>
+                                                                {order.overtime_status === 'approved' && (
+                                                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 text-[10px] font-bold" title="Đơn tạo ngoài giờ, Admin đã duyệt: được cộng hoa hồng ngoài giờ">Ngoài giờ · Đã duyệt</span>
+                                                                )}
+                                                                {order.overtime_status === 'pending' && (
+                                                                    <span className="ml-2 px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 text-[10px] font-bold" title="Đơn tạo ngoài giờ nhưng Admin chưa duyệt: tính như đơn thường, chưa được cộng hoa hồng ngoài giờ">Ngoài giờ · Chưa duyệt</span>
                                                                 )}
                                                             </td>
                                                             <td className="px-3 py-2 text-gray-600">{order.customer?.name || '-'}</td>

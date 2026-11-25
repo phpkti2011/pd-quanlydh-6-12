@@ -130,7 +130,7 @@ export const commissionService = {
 
         // Đơn ngoài giờ: do CSDL quyết định (is_sales_overtime), không tự tính giờ ở đây.
         // Lỗi (vd chưa chạy SQL) thì coi như không có đơn nào ngoài giờ, không làm hỏng danh sách.
-        const overtimeIds = await commissionService.getSalesOvertimeOrderIds(startDate, endDate, salesRepName);
+        const overtimeOrders = await commissionService.getSalesOvertimeOrders(startDate, endDate, salesRepName);
 
         // Merge and deduplicate
         const allOrders = [...(oldOrders || []), ...(newOrders || [])];
@@ -141,26 +141,33 @@ export const commissionService = {
                 seen.add(o.id);
                 return true;
             })
-            .map(o => ({ ...o, is_overtime: overtimeIds.has(o.id) }));
+            // overtime_status: 'approved' = được cộng hoa hồng ngoài giờ; 'pending' = tạo ngoài giờ nhưng Admin chưa duyệt
+            .map(o => ({
+                ...o,
+                overtime_status: (overtimeOrders.has(o.id)
+                    ? (overtimeOrders.get(o.id) ? 'approved' : 'pending')
+                    : null) as 'approved' | 'pending' | null,
+            }));
     },
 
     /**
-     * Id các đơn ngoài giờ (19h-8h, Chủ nhật, ngày lễ) trong kỳ — từ RPC get_sales_overtime_order_ids.
+     * Các đơn tạo ngoài giờ (19h-8h, Chủ nhật, ngày lễ) trong kỳ, kèm đã được Admin duyệt chưa
+     * (true = đã duyệt) — từ RPC get_sales_overtime_orders.
      */
-    getSalesOvertimeOrderIds: async (startDate: string, endDate: string, salesRepName?: string): Promise<Set<string>> => {
-        if (!supabase) return new Set();
+    getSalesOvertimeOrders: async (startDate: string, endDate: string, salesRepName?: string): Promise<Map<string, boolean>> => {
+        if (!supabase) return new Map();
 
-        const { data, error } = await supabase.rpc('get_sales_overtime_order_ids', {
+        const { data, error } = await supabase.rpc('get_sales_overtime_orders', {
             p_start_date: startDate,
             p_end_date: endDate,
             p_sales_rep_name: salesRepName || null
         });
 
         if (error) {
-            console.error('getSalesOvertimeOrderIds Error:', error);
-            return new Set();
+            console.error('getSalesOvertimeOrders Error:', error);
+            return new Map();
         }
-        return new Set((data || []).map((r: { order_id: string }) => r.order_id));
+        return new Map((data || []).map((r: { order_id: string; is_approved: boolean }) => [r.order_id, !!r.is_approved]));
     },
 
     /**

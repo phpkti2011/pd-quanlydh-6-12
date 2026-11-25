@@ -98,9 +98,10 @@ const SalesOvertimeConfig: React.FC = () => {
                 <i className="fa-solid fa-moon"></i> Hoa hồng ngoài giờ
             </h3>
             <p className="text-xs text-gray-500 mt-1 mb-4">
-                Đơn được tạo từ 19h đến 8h sáng hôm sau, vào Chủ nhật hoặc ngày lễ: NVKD được cộng thêm % dưới đây trên
-                doanh số chưa VAT của chính đơn đó. Đơn vẫn tính vào doanh số cá nhân để xác định mốc hoa hồng, nhưng không
-                nằm trong quỹ thưởng nhóm. Áp dụng cho mọi tháng, không phải theo từng tháng.
+                Đơn được tạo từ 19h đến 8h sáng hôm sau, vào Chủ nhật hoặc ngày lễ <strong>và được Admin duyệt</strong> (nút trên thẻ đơn
+                hàng hoặc mục "BC Ngoài giờ"): NVKD được cộng thêm % dưới đây trên doanh số chưa VAT của chính đơn đó. Đơn đã duyệt vẫn tính
+                vào doanh số cá nhân để xác định mốc hoa hồng, nhưng không nằm trong quỹ thưởng nhóm. Đơn chưa duyệt chạy như đơn thường.
+                Áp dụng cho mọi tháng, không phải theo từng tháng.
             </p>
 
             <div className="flex flex-wrap items-end gap-4">

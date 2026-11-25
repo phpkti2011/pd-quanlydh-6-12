@@ -158,6 +158,15 @@ export interface Order {
   rework_cost?: number | null;        // chi phí làm lại — trừ doanh số tháng khi hoàn thành, không trừ NVKD
   rework_of?: ReworkLink | null;      // đơn gốc (chỉ đơn làm lại mới có)
   reworks?: ReworkLink[];             // các đơn làm lại của đơn này (chỉ đơn gốc mới có)
+  // Đơn tạo ngoài giờ (gắn ở orderService.attachOvertimeInfo, KHÔNG phải cột). Chỉ có khi đơn tạo
+  // ngoài giờ; đơn thường thì không có. Chỉ đơn is_approved mới được cộng hoa hồng ngoài giờ.
+  overtime?: OrderOvertimeInfo | null;
+}
+
+export interface OrderOvertimeInfo {
+  is_approved: boolean;
+  approved_at?: string | null;
+  approved_by_name?: string | null;
 }
 
 

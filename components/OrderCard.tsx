@@ -11,6 +11,7 @@ import { generatePrintHTML } from '../utils/printGenerator';
 import { LOGO_BASE64 } from '../utils/logoData';
 import QuickEditModal from './QuickEditModal';
 import PaymentConfirmationModal from './PaymentConfirmationModal';
+import OvertimeApprovalControl, { canApproveOvertime } from './OvertimeApprovalControl';
 import InvoiceInfoModal from './InvoiceInfoModal';
 import { PaymentQRModal } from './PaymentQRModal';
 import CommentSection from './CommentSection';
@@ -474,6 +475,18 @@ const OrderCard: React.FC<OrderCardProps> = ({ order, onEdit, onRefresh, current
                         <SampleApprovalControl
                             order={order}
                             canToggle={canToggleSampleApproval(currentUser?.role)}
+                            onChanged={onRefresh}
+                        />
+                    </div>
+                )}
+
+                {/* Đơn tạo ngoài giờ: nhãn Chưa duyệt / Đã duyệt; Admin bấm duyệt hoa hồng ngoài giờ.
+                    Không phụ thuộc isLocked: Admin thường duyệt sau khi đơn đã hoàn thành. */}
+                {!isRework && order.overtime && (
+                    <div className="px-3">
+                        <OvertimeApprovalControl
+                            order={order}
+                            canApprove={canApproveOvertime(currentUser?.role)}
                             onChanged={onRefresh}
                         />
                     </div>

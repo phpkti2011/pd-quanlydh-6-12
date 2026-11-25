@@ -32,6 +32,8 @@ import ActivityLogModal from './components/reports/ActivityLogModal';
 import CustomerReportModal from './components/reports/CustomerReportModal';
 import CustomerRevenueModal from './components/reports/CustomerRevenueModal';
 import ReworkReportModal from './components/reports/ReworkReportModal';
+import OvertimeReportModal from './components/reports/OvertimeReportModal';
+import { canApproveOvertime } from './components/OvertimeApprovalControl';
 import TransferCodeLookupModal from './components/reports/TransferCodeLookupModal';
 import TrackingPage from './components/TrackingPage';
 
@@ -74,6 +76,7 @@ const App: React.FC = () => {
   // nextCode chỉ để hiện trước trong form; mã thật do trigger CSDL sinh khi lưu.
   const [reworkOf, setReworkOf] = useState<{ id: string; order_code: string; nextCode: string } | null>(null);
   const [isReworkReportOpen, setIsReworkReportOpen] = useState(false);
+  const [isOvertimeReportOpen, setIsOvertimeReportOpen] = useState(false);
   const [isTransferLookupOpen, setIsTransferLookupOpen] = useState(false);
   const [isCustomerManagerOpen, setIsCustomerManagerOpen] = useState(false);
   const [isFinancialReportOpen, setIsFinancialReportOpen] = useState(false);
@@ -336,6 +339,7 @@ const App: React.FC = () => {
     { label: "BC Hoạt động", icon: "fa-chart-pie", color: COLORS.btnActivityReport, onClick: () => setIsActivityReportOpen(true), roles: ['Admin', 'QuanLySanXuat', 'NhanVienSanXuat', 'NhanVienThietKe', 'NhanVienBinhFile', 'KeToan'] },
     { label: "Lịch sử HĐ", icon: "fa-history", color: "#607d8b", onClick: () => setIsActivityLogOpen(true), roles: ['Admin', 'KeToan', 'QuanLySanXuat'] },
     { label: "BC SX lại", icon: "fa-rotate", color: "#e65100", onClick: () => setIsReworkReportOpen(true), roles: ['Admin', 'KeToan', 'QuanLySanXuat'] },
+    { label: "BC Ngoài giờ", icon: "fa-moon", color: "#ea580c", onClick: () => setIsOvertimeReportOpen(true), roles: ['Admin', 'KeToan'] },
     { label: "Tra mã CK", icon: "fa-magnifying-glass-dollar", color: "#0f766e", onClick: () => setIsTransferLookupOpen(true), roles: ['Admin', 'KeToan', 'NhanVienKinhDoanh'] },
     { label: "Báo cáo TC", icon: "fa-cash-register", color: COLORS.btnFinanceReport, onClick: () => setIsFinancialReportOpen(true), roles: ['Admin', 'KeToan'] },
     { label: "Thống kê HS", icon: "fa-person-digging", color: COLORS.btnWorkStats, onClick: () => setIsPerformanceStatsOpen(true), roles: ['Admin', 'QuanLySanXuat', 'NhanVienSanXuat', 'NhanVienThietKe', 'NhanVienBinhFile'] }, // Allowed for production staff to see own stats
@@ -1069,6 +1073,13 @@ const App: React.FC = () => {
         isOpen={isReworkReportOpen}
         onClose={() => setIsReworkReportOpen(false)}
         onOpenOrder={(ref) => { setIsReworkReportOpen(false); handleOpenOrder(ref); }}
+      />
+
+      <OvertimeReportModal
+        isOpen={isOvertimeReportOpen}
+        onClose={() => setIsOvertimeReportOpen(false)}
+        canApprove={canApproveOvertime(userRole)}
+        onOpenOrder={(ref) => { setIsOvertimeReportOpen(false); handleOpenOrder(ref); }}
       />
 
       <TransferCodeLookupModal

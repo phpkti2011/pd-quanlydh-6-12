@@ -24,9 +24,13 @@
 --      - Số đơn KHÔNG tính đơn sản xuất lại (rework_of_order_id IS NOT NULL).
 --
 -- 3. HOA HỒNG NGOÀI GIỜ (setup_sales_overtime.sql phải chạy TRƯỚC file này):
---      - Đơn ngoài giờ = is_sales_overtime(orders.created_at): 19:00 -> 08:00 giờ VN,
---        Chủ nhật, hoặc ngày trong bảng holidays; chỉ từ ngày effective_from trở đi.
---        ĐỪNG chép điều kiện này sang chỗ khác — chỉ gọi is_sales_overtime().
+--      - Đơn ngoài giờ = đơn tạo ngoài giờ VÀ ĐƯỢC ADMIN DUYỆT:
+--        is_overtime_order_approved(o.id, o.created_at) = is_sales_overtime(created_at)
+--        (19:00 -> 08:00 giờ VN, Chủ nhật, hoặc ngày trong bảng holidays; chỉ từ ngày
+--        effective_from trở đi) + có dòng ở order_overtime_approvals.
+--        Đơn tạo ngoài giờ nhưng CHƯA duyệt: chạy như đơn THƯỜNG (vào mốc, vào quỹ
+--        nhóm và số đơn chia quỹ, không được cộng 3%).
+--        ĐỪNG chép điều kiện này sang chỗ khác — chỉ gọi is_overtime_order_approved().
 --      - NVKD hưởng thêm [rate]% (app_settings 'sales_overtime_commission', mặc định 3)
 --        trên doanh số chưa VAT của các đơn ngoài giờ  ->  cột overtime_comm.
 --      - Thưởng cá nhân theo mốc KHÔNG đổi: đơn ngoài giờ vẫn nằm trong personal_sales
@@ -69,8 +73,8 @@ RETURNS TABLE (
     group_comm_sales NUMERIC,      -- khoảng 1: phần chia theo doanh số
     group_comm_orders NUMERIC,     -- khoảng 2: phần chia theo số đơn
     -- Hoa hồng ngoài giờ:
-    overtime_sales NUMERIC,        -- doanh số chưa VAT các đơn ngoài giờ của NVKD này
-    overtime_order_count BIGINT,   -- số đơn ngoài giờ của NVKD này
+    overtime_sales NUMERIC,        -- doanh số chưa VAT các đơn ngoài giờ ĐÃ DUYỆT của NVKD này
+    overtime_order_count BIGINT,   -- số đơn ngoài giờ ĐÃ DUYỆT của NVKD này
     overtime_rate NUMERIC,         -- % hoa hồng ngoài giờ (vd 3 = 3%)
     overtime_comm NUMERIC,         -- = overtime_sales x overtime_rate / 100
     group_overtime_sales NUMERIC   -- doanh số ngoài giờ của cả nhóm (đã trừ khỏi quỹ)
@@ -95,11 +99,11 @@ BEGIN
 
     -- A. Doanh số + số đơn của CẢ NHÓM (các đơn có NVKD phụ trách).
     --    Không phụ thuộc p_sales_rep_name: NVKD xem riêng vẫn thấy đúng phần của mình.
-    --    Đơn ngoài giờ = đơn gốc (không phải SX lại) mà is_sales_overtime(created_at).
+    --    Đơn ngoài giờ = đơn gốc (không phải SX lại) tạo ngoài giờ VÀ đã được Admin duyệt.
     SELECT COALESCE(SUM(o.total_amount_pre_vat), 0),
            COALESCE(SUM(o.total_amount_pre_vat)
-                    FILTER (WHERE o.rework_of_order_id IS NULL AND is_sales_overtime(o.created_at)), 0),
-           COUNT(o.id) FILTER (WHERE o.rework_of_order_id IS NULL AND NOT is_sales_overtime(o.created_at))
+                    FILTER (WHERE o.rework_of_order_id IS NULL AND is_overtime_order_approved(o.id, o.created_at)), 0),
+           COUNT(o.id) FILTER (WHERE o.rework_of_order_id IS NULL AND NOT is_overtime_order_approved(o.id, o.created_at))
     INTO v_group_sales, v_group_ot_sales, v_group_orders
     FROM orders o
     JOIN profiles p ON o.sales_rep_id = p.id
@@ -173,10 +177,10 @@ BEGIN
             -- Doanh số ĐỦ (gồm ngoài giờ): dùng xác định mốc thưởng cá nhân
             COALESCE(SUM(o.total_amount_pre_vat), 0) as total_sales,
             COALESCE(SUM(o.total_amount_pre_vat)
-                     FILTER (WHERE o.rework_of_order_id IS NULL AND is_sales_overtime(o.created_at)), 0) as ot_sales,
+                     FILTER (WHERE o.rework_of_order_id IS NULL AND is_overtime_order_approved(o.id, o.created_at)), 0) as ot_sales,
             -- Số đơn chia quỹ: không tính đơn sản xuất lại (setup_rework_orders.sql), không tính đơn ngoài giờ
-            COUNT(o.id) FILTER (WHERE o.rework_of_order_id IS NULL AND NOT is_sales_overtime(o.created_at)) as order_count,
-            COUNT(o.id) FILTER (WHERE o.rework_of_order_id IS NULL AND is_sales_overtime(o.created_at)) as ot_orders
+            COUNT(o.id) FILTER (WHERE o.rework_of_order_id IS NULL AND NOT is_overtime_order_approved(o.id, o.created_at)) as order_count,
+            COUNT(o.id) FILTER (WHERE o.rework_of_order_id IS NULL AND is_overtime_order_approved(o.id, o.created_at)) as ot_orders
         FROM orders o
         JOIN profiles p ON o.sales_rep_id = p.id
         WHERE o.status = 'HoanThanh'
@@ -245,20 +249,23 @@ GRANT EXECUTE ON FUNCTION calculate_sales_commission(DATE, DATE, TEXT) TO authen
 
 
 -- ==============================================================================
--- Danh sách id đơn ngoài giờ trong kỳ — để giao diện gắn nhãn "Ngoài giờ" cho từng đơn
--- mà KHÔNG phải tự tính giờ/ngày lễ ở TypeScript. Cùng tập đơn với hàm trên.
+-- Các đơn TẠO NGOÀI GIỜ trong kỳ kèm trạng thái duyệt — để giao diện gắn nhãn
+-- "Ngoài giờ · Đã duyệt / Chưa duyệt" cho từng đơn mà KHÔNG phải tự tính giờ/ngày lễ
+-- ở TypeScript. Cùng tập đơn (kỳ, NVKD) với hàm trên.
 -- ==============================================================================
-DROP FUNCTION IF EXISTS get_sales_overtime_order_ids(DATE, DATE, TEXT);
+DROP FUNCTION IF EXISTS get_sales_overtime_order_ids(DATE, DATE, TEXT);  -- bản cũ (chưa có duyệt)
+DROP FUNCTION IF EXISTS get_sales_overtime_orders(DATE, DATE, TEXT);
 
-CREATE OR REPLACE FUNCTION get_sales_overtime_order_ids(
+CREATE OR REPLACE FUNCTION get_sales_overtime_orders(
     p_start_date DATE,
     p_end_date DATE,
     p_sales_rep_name TEXT DEFAULT NULL
 )
-RETURNS TABLE (order_id UUID) AS $$
+RETURNS TABLE (order_id UUID, is_approved BOOLEAN) AS $$
 BEGIN
     RETURN QUERY
-    SELECT o.id
+    SELECT o.id,
+           EXISTS (SELECT 1 FROM order_overtime_approvals a WHERE a.order_id = o.id)
     FROM orders o
     JOIN profiles p ON o.sales_rep_id = p.id
     WHERE o.status = 'HoanThanh'
@@ -278,7 +285,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
-GRANT EXECUTE ON FUNCTION get_sales_overtime_order_ids(DATE, DATE, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION get_sales_overtime_orders(DATE, DATE, TEXT) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 
@@ -291,6 +298,7 @@ NOTIFY pgrst, 'reload schema';
 --   FROM calculate_sales_commission('2026-12-01', '2026-12-31');
 -- - Tổng cột group_comm của các dòng phải bằng group_bonus_fund (lệch vài đồng do làm tròn).
 -- - group_bonus_fund = (group_sales_total - group_overtime_sales) x group_rate / 100
---   (khi đạt chỉ tiêu). Ví dụ đơn ngoài giờ 10.000.000, rate 3 -> overtime_comm = 300.000.
+--   (khi đạt chỉ tiêu). Ví dụ đơn ngoài giờ 10.000.000, rate 3, ĐÃ DUYỆT -> overtime_comm = 300.000.
+--   Chưa duyệt thì overtime_* = 0 và đơn đó nằm trong quỹ/số đơn chia quỹ như đơn thường.
 -- - Các tháng trước effective_from (mặc định 01/12/2026): overtime_* = 0, số liệu giống cũ.
 -- ==============================================================================

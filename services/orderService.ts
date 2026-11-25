@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import { Order, OrderStatus, ReworkLink } from '../types';
+import { Order, OrderStatus, ReworkLink, OrderOvertimeInfo } from '../types';
 import { REWORK_TAB } from '../constants';
 import { prevMonthRange } from '../utils/tabCounts';
 
@@ -43,6 +43,49 @@ async function attachReworkLinks(orders: Order[]): Promise<Order[]> {
             .sort((a, b) => (a.created_at || '').localeCompare(b.created_at || ''));
     }
     return orders;
+}
+
+/**
+ * Gắn trạng thái duyệt "ngoài giờ" cho một danh sách đơn (xem setup_sales_overtime.sql).
+ * Việc đơn nào là ngoài giờ do CSDL quyết định (RPC get_order_overtime_info) — đừng tự
+ * tính giờ/Chủ nhật/ngày lễ ở TypeScript. Đơn không có trong kết quả = đơn thường.
+ * Lỗi (vd chưa chạy SQL) chỉ ghi log, danh sách vẫn hiện bình thường.
+ */
+async function attachOvertimeInfo(orders: Order[]): Promise<Order[]> {
+    for (const o of orders) o.overtime = null;
+    const ids = orders.filter(o => !o.rework_of_order_id).map(o => o.id);
+    if (!ids.length) return orders;
+
+    const { data, error } = await supabase.rpc('get_order_overtime_info', { p_order_ids: ids });
+    if (error) {
+        console.error('attachOvertimeInfo:', error);
+        return orders;
+    }
+
+    const byId = new Map<string, OrderOvertimeInfo>(
+        ((data || []) as Array<OrderOvertimeInfo & { order_id: string }>).map(r => [r.order_id, {
+            is_approved: !!r.is_approved,
+            approved_at: r.approved_at,
+            approved_by_name: r.approved_by_name,
+        }])
+    );
+    for (const o of orders) o.overtime = byId.get(o.id) || null;
+    return orders;
+}
+
+/** Một dòng Báo cáo đơn ngoài giờ (RPC get_overtime_orders_report). */
+export interface OvertimeReportRow {
+    order_id: string;
+    order_code: string;
+    customer_name: string | null;
+    sales_rep_name: string | null;
+    total_amount_pre_vat: number;
+    order_status: string;
+    created_at: string;
+    completed_at: string | null;
+    is_approved: boolean;
+    approved_at: string | null;
+    approved_by_name: string | null;
 }
 
 /**
@@ -124,6 +167,7 @@ export const orderService = {
 
         if (error) throw error;
         await attachReworkLinks([data as Order]);
+        await attachOvertimeInfo([data as Order]);
         return data as Order;
     },
 
@@ -401,7 +445,27 @@ export const orderService = {
         if (error) throw error;
         const rows = (data || []) as Order[];
         await attachReworkLinks(rows);
+        await attachOvertimeInfo(rows);
         return { data: rows, count: count || 0 };
+    },
+
+    // Admin duyệt / bỏ duyệt hoa hồng ngoài giờ cho một đơn (RPC kiểm tra quyền Admin ở CSDL)
+    async setOvertimeApproval(orderId: string, approved: boolean): Promise<void> {
+        const { error } = await supabase.rpc('set_order_overtime_approval', {
+            p_order_id: orderId,
+            p_approved: approved,
+        });
+        if (error) throw error;
+    },
+
+    // Báo cáo các đơn tạo ngoài giờ trong khoảng ngày (YYYY-MM-DD, theo ngày giờ VN)
+    async getOvertimeReport(startDate: string, endDate: string): Promise<OvertimeReportRow[]> {
+        const { data, error } = await supabase.rpc('get_overtime_orders_report', {
+            p_start_date: startDate,
+            p_end_date: endDate,
+        });
+        if (error) throw error;
+        return (data || []).map((r: any) => ({ ...r, total_amount_pre_vat: Number(r.total_amount_pre_vat) || 0 })) as OvertimeReportRow[];
     },
 
     // CREATE Order
@@ -416,6 +480,7 @@ export const orderService = {
         // Liên kết sản xuất lại chỉ là dữ liệu gắn thêm ở client, không phải cột
         delete payload.rework_of;
         delete payload.reworks;
+        delete payload.overtime;
 
         // Remove 'tags' which causes DB error
         delete payload.tags;
@@ -448,6 +513,7 @@ export const orderService = {
         // Liên kết sản xuất lại chỉ là dữ liệu gắn thêm ở client, không phải cột
         delete payload.rework_of;
         delete payload.reworks;
+        delete payload.overtime;
 
         // Remove 'tags' which causes DB error (Not in Schema)
         delete payload.tags;
