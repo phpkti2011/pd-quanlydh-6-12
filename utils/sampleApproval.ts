@@ -1,9 +1,8 @@
 import { Order } from '../types';
 
 // Nguồn DUY NHẤT cho 2 trạng thái duyệt mẫu ở công đoạn In (xem
-// alter_orders_add_awaiting_approval.sql). Dùng chung cho thẻ/bảng đơn, số đếm tab
-// (utils/tabCounts.ts) và bộ lọc tab (App.tsx). Bộ lọc phía máy chủ trong
-// orderService.getOrders phải khớp 2 công thức này.
+// alter_orders_add_awaiting_approval.sql). Dùng chung cho thẻ/bảng đơn và bộ lọc
+// tab (App.tsx). Bộ lọc phía máy chủ (utils/tabFilters.ts) phải khớp 2 công thức này.
 
 type SampleFields = Pick<Partial<Order>, 'awaiting_customer_approval' | 'sample_approved_at' | 'status'>;
 

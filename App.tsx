@@ -1,10 +1,11 @@
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useDebounce } from './hooks/useDebounce';
 import { COLORS, REWORK_TAB, SAMPLE_WAITING_TAB, SAMPLE_APPROVED_TAB } from './constants';
 import { isAwaitingApprovalAtPrint, isSampleApprovedAtPrint } from './utils/sampleApproval';
 import { orderService, buildReworkDraft } from './services/orderService';
 import { buildTabCounts, prevMonthLabel } from './utils/tabCounts';
+import { getSubTabs, isTaskDone } from './utils/tabFilters';
 import { supabase } from './services/supabaseClient';
 import { authService } from './services/auth';
 import { Order, OrderStatus } from './types';
@@ -53,8 +54,19 @@ const App: React.FC = () => {
   // Tracking State
   const [trackingCode, setTrackingCode] = useState<string | null>(null);
 
-  const [currentTab, setCurrentTab] = useState("Tất cả"); // Legacy Status Tab
+  const [currentTab, setTab] = useState("Tất cả"); // Legacy Status Tab
   const [currentSubTab, setCurrentSubTab] = useState<string>(''); // New Sub-tab State
+  // Đổi tab và chọn sẵn nút con trong CÙNG một lần render, để truy vấn không chạy
+  // với nút con của tab cũ.
+  const setCurrentTab = (tab: string) => {
+    if (tab === currentTab) return;
+    setTab(tab);
+    setCurrentSubTab(getSubTabs(tab)[0] || '');
+  };
+  // Số trên các nút con, đếm ở máy chủ. Ghi kèm tab để không hiện nhầm số của tab trước.
+  const [subTabData, setSubTabData] = useState<{ tab: string; counts: Record<string, number> }>({ tab: '', counts: {} });
+  // Thứ tự lần tải: kết quả cũ về muộn không được đè lên kết quả mới
+  const fetchSeq = useRef(0);
   const [viewMode, setViewMode] = useState<'list' | 'board'>('board');
   const [orders, setOrders] = useState<Order[]>([]);
 
@@ -209,10 +221,10 @@ const App: React.FC = () => {
   // Fetch Data Wrapper
   const refreshOrders = async (page = 1) => {
     if (!session) return;
+    const seq = ++fetchSeq.current;
     setLoading(true);
     try {
-      // 1. Fetch Paginated Orders with Sales Rep Filter AND Status (Server-side)
-      const { data, count } = await orderService.getOrders(currentTab, page, ITEMS_PER_PAGE, selectedSalesRep, {
+      const filters = {
         searchTerm,
         fromDate,
         toDate,
@@ -221,24 +233,60 @@ const App: React.FC = () => {
         filterMonth: orderMonth,
         filterYear: orderYear,
         includeCarryOver,
+      };
+
+      // 1. Fetch Paginated Orders with Sales Rep Filter AND Status (Server-side)
+      const fetchPage = (p: number) => orderService.getOrders(currentTab, p, ITEMS_PER_PAGE, selectedSalesRep, {
+        ...filters,
+        subTab: currentSubTab,
+        activeOnly: true,
       });
-      setOrders(data);
-      setTotalOrders(count || 0);
+
+      let shownPage = page;
+      let result: { data: Order[]; count: number };
+      try {
+        result = await fetchPage(page);
+      } catch (e: any) {
+        // PGRST103: trang đang xem không còn (đơn vừa rời khỏi tab)
+        if (page === 1 || e?.code !== 'PGRST103') throw e;
+        result = { data: [], count: 0 };
+      }
+      if (page > 1 && result.data.length === 0) {
+        shownPage = 1;
+        result = await fetchPage(1);
+      }
+      if (seq !== fetchSeq.current) return;
+      setOrders(result.data);
+      setTotalOrders(result.count);
+      setCurrentPage(shownPage);
 
       // 2. Fetch Lightweight Statuses for Tab Counts.
       // Hai tập: đơn trong tháng đang chọn (số đỏ) và đơn tháng liền trước còn
       // chưa xong (số xanh). Cùng đi qua buildTabCounts để chỉ có MỘT bộ công thức.
-      const [monthRows, prevMonthRows] = await Promise.all([
+      // Số trên nút con đếm bằng đúng truy vấn của danh sách (cả bộ lọc đang chọn).
+      // Đang tìm kiếm thì danh sách bỏ qua tab nên không đếm.
+      const subTabs = searchTerm ? [] : getSubTabs(currentTab);
+      const [monthRows, prevMonthRows, subCounts] = await Promise.all([
         orderService.getAllOrderStatuses(orderMonth, orderYear),
         orderService.getPrevMonthPendingStatuses(orderMonth, orderYear),
+        Promise.all(subTabs.map(async subTab => {
+          const { count } = await orderService.getOrders(currentTab, 1, ITEMS_PER_PAGE, selectedSalesRep, {
+            ...filters,
+            subTab,
+            countOnly: true,
+          });
+          return [subTab, count] as const;
+        })),
       ]);
+      if (seq !== fetchSeq.current) return;
       setTabCounts(buildTabCounts(monthRows));
       setCarryOverCounts(buildTabCounts(prevMonthRows));
+      setSubTabData({ tab: currentTab, counts: Object.fromEntries(subCounts) });
 
     } catch (error) {
       console.error("Failed to fetch data", error);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeq.current) setLoading(false);
     }
   };
 
@@ -248,26 +296,8 @@ const App: React.FC = () => {
       setCurrentPage(1);
       refreshOrders(1);
     }
-  }, [currentTab, session, selectedSalesRep, debouncedSearchTerm, fromDate, toDate, paymentVerifyStatus, startSort, orderMonth, orderYear, includeCarryOver]); // Trigger on any filter change
+  }, [currentTab, currentSubTab, session, selectedSalesRep, debouncedSearchTerm, fromDate, toDate, paymentVerifyStatus, startSort, orderMonth, orderYear, includeCarryOver]); // Trigger on any filter change
 
-
-  // Reset Sub-tab when Main Tab changes
-  useEffect(() => {
-    setCurrentSubTab(''); // Reset to default (empty) which usually implies the first sub-tab
-
-    // Logic:
-    // If 'Xuất hóa đơn', default 'Chưa xuất'
-    if (currentTab === 'Xuất hóa đơn') setCurrentSubTab('Chưa xuất');
-    if (currentTab === REWORK_TAB) setCurrentSubTab('Chưa xong');
-    if (currentTab === 'In') setCurrentSubTab('Tất cả');
-
-    const taskTabs = ['Thiết Kế', 'In Khổ Lớn', 'Bế Demi', 'Gia công ngoài', 'Ép Kim'];
-    const normalizedTab = currentTab.normalize('NFC');
-    if (taskTabs.some(t => t.normalize('NFC') === normalizedTab)) {
-      setCurrentSubTab('Chưa hoàn thành');
-    }
-
-  }, [currentTab]);
 
   const handleCreateOrder = () => {
     setEditingOrder(null);
@@ -462,11 +492,6 @@ const App: React.FC = () => {
         if (currentSubTab === 'Chưa xuất') return order.invoice_status !== 'Issued';
         return true;
       }
-      // Helper check inside filter
-      const isTaskDone = (status: string | undefined, orderStatus: string) => {
-        return status === 'Completed' || orderStatus === 'HoanThanh' || orderStatus === 'DaGiaoHang';
-      };
-
       if (normalizedTab === 'Thiết Kế') {
         if (!order.has_design) return false;
         if (currentSubTab === 'Đã hoàn thành') return isTaskDone(order.design_status, order.status);
@@ -506,65 +531,6 @@ const App: React.FC = () => {
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); // Default newest
     });
   }, [orders, currentTab, currentSubTab, searchTerm, fromDate, toDate, selectedSalesRep, paymentVerifyStatus, startSort]);
-
-  // Calculate Sub-tab Counts (Real-time based on orders)
-  const subTabCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    const normalizedTab = currentTab.normalize('NFC');
-
-    if (normalizedTab === 'Xuất hóa đơn') {
-      const validOrders = orders.filter(o => o.vat_amount > 0 && o.status !== 'Huy');
-      counts['Chưa xuất'] = validOrders.filter(o => o.invoice_status !== 'Issued').length;
-      counts['Đã xuất'] = validOrders.filter(o => o.invoice_status === 'Issued').length;
-    }
-
-    // Helper to check if task is completed: Explicitly completed OR Order is Completed/Delivered
-    const isTaskCompleted = (status: string | undefined, orderStatus: string) => {
-      return status === 'Completed' || orderStatus === 'HoanThanh' || orderStatus === 'DaGiaoHang';
-    }
-
-    if (normalizedTab === 'Thiết Kế') {
-      const relevant = orders.filter(o => o.has_design);
-      counts['Chưa hoàn thành'] = relevant.filter(o => !isTaskCompleted(o.design_status, o.status)).length;
-      counts['Đã hoàn thành'] = relevant.filter(o => isTaskCompleted(o.design_status, o.status)).length;
-    }
-    if (normalizedTab === 'In Khổ Lớn') {
-      const relevant = orders.filter(o => o.has_large_print);
-      counts['Chưa hoàn thành'] = relevant.filter(o => !isTaskCompleted(o.large_print_status, o.status)).length;
-      counts['Đã hoàn thành'] = relevant.filter(o => isTaskCompleted(o.large_print_status, o.status)).length;
-    }
-    if (normalizedTab === 'Bế Demi') {
-      const relevant = orders.filter(o => o.has_be_demi);
-      counts['Chưa hoàn thành'] = relevant.filter(o => !isTaskCompleted(o.be_demi_status, o.status)).length;
-      counts['Đã hoàn thành'] = relevant.filter(o => isTaskCompleted(o.be_demi_status, o.status)).length;
-    }
-    if (normalizedTab === 'Gia công ngoài') {
-      const relevant = orders.filter(o => o.has_gia_cong_ngoai);
-      counts['Chưa hoàn thành'] = relevant.filter(o => !isTaskCompleted(o.outsource_status, o.status)).length;
-      counts['Đã hoàn thành'] = relevant.filter(o => isTaskCompleted(o.outsource_status, o.status)).length;
-    }
-    if (normalizedTab === 'Ép Kim') {
-      const relevant = orders.filter(o => o.has_ep_kim);
-      counts['Chưa hoàn thành'] = relevant.filter(o => !isTaskCompleted(o.ep_kim_status, o.status)).length;
-      counts['Đã hoàn thành'] = relevant.filter(o => isTaskCompleted(o.ep_kim_status, o.status)).length;
-    }
-
-    if (normalizedTab === REWORK_TAB.normalize('NFC')) {
-      const relevant = orders.filter(o => o.rework_of_order_id);
-      const isDone = (o: Order) => o.status === 'HoanThanh' || o.status === 'Huy';
-      counts['Chưa xong'] = relevant.filter(o => !isDone(o)).length;
-      counts['Đã xong'] = relevant.filter(isDone).length;
-    }
-
-    // Tab In: đếm cả tháng từ tabCounts (không bị cắt theo trang như `orders`)
-    if (normalizedTab === 'In') {
-      counts['Tất cả'] = tabCounts.in || 0;
-      counts[SAMPLE_WAITING_TAB] = tabCounts.cho_duyet_mau || 0;
-      counts[SAMPLE_APPROVED_TAB] = tabCounts.da_duyet_mau || 0;
-    }
-
-    return counts;
-  }, [orders, currentTab, tabCounts]);
 
   if (trackingCode) {
     return <TrackingPage token={trackingCode} />;
@@ -699,7 +665,7 @@ const App: React.FC = () => {
           currentSubTab={currentSubTab}
           onSubTabChange={setCurrentSubTab}
           counts={tabCounts}
-          subTabCounts={subTabCounts}
+          subTabCounts={!searchTerm && subTabData.tab === currentTab ? subTabData.counts : {}}
           carryOverCounts={carryOverCounts}
           prevMonthLabel={prevMonthLabel(orderMonth, orderYear)}
           onCarryOverClick={(tabKey) => {
@@ -848,7 +814,7 @@ const App: React.FC = () => {
               <i className="fa-solid fa-list"></i>
             </button>
             <button
-              onClick={refreshOrders}
+              onClick={() => refreshOrders(currentPage)}
               className="w-9 h-9 rounded flex items-center justify-center bg-gray-500 text-white hover:bg-gray-600 shadow-sm transition-all"
               title="Làm mới"
             >

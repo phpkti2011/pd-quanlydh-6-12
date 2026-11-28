@@ -2,6 +2,7 @@ import { supabase } from './supabaseClient';
 import { Order, OrderStatus, ReworkLink, OrderOvertimeInfo } from '../types';
 import { REWORK_TAB } from '../constants';
 import { prevMonthRange } from '../utils/tabCounts';
+import { applySubTabFilter } from '../utils/tabFilters';
 
 /**
  * Gắn liên kết đơn sản xuất lại cho một danh sách đơn (xem setup_rework_orders.sql):
@@ -224,17 +225,22 @@ export const orderService = {
             filterMonth?: number; // 1-12
             filterYear?: number;  // e.g. 2026
             includeCarryOver?: boolean; // kèm đơn tháng liền trước chưa xong
+            subTab?: string; // nút con đang chọn, xem utils/tabFilters.ts
+            activeOnly?: boolean; // tab "Tất cả" của màn danh sách: chỉ đơn đang làm
+            countOnly?: boolean; // chỉ đếm, không tải dòng nào
         }
     ) {
-        let query = supabase
-            .from('orders')
-            .select(`
+        const countOnly = !!additionalFilters?.countOnly;
+        const columns = countOnly ? 'id' : `
                 *,
                 customer:customer_id (id, code, name),
                 sales_rep:sales_rep_id (id, full_name),
                 participants:order_process_participants (*, user:profiles(full_name)),
                 payment_confirmed_by_user:profiles!payment_confirmed_by(full_name)
-            `, { count: 'exact' });
+            `;
+        let query: any = supabase
+            .from('orders')
+            .select(columns, { count: 'exact', head: countOnly });
 
         // Apply Sales Rep Filter (Server-side)
         if (salesRepId && salesRepId !== 'all') {
@@ -333,6 +339,12 @@ export const orderService = {
         // If searching, ignore Tab filters to search globally
         const isSearching = !!additionalFilters?.searchTerm;
 
+        // Tab "Tất cả" của màn danh sách chỉ hiện đơn đang làm. Chatbot AI gọi
+        // getOrders('Tất cả') không bật activeOnly vì cần cả đơn đã xong.
+        if (!isSearching && tab === 'Tất cả' && additionalFilters?.activeOnly) {
+            query = query.not('status', 'in', '("HoanThanh","DaGiaoHang","Huy")');
+        }
+
         if (!isSearching && tab !== 'Tất cả' && tab !== '📊 Tổng quan') {
             // Đơn sản xuất lại chỉ nằm ở tab riêng (và "Tất cả"). Chúng chép cờ
             // has_* từ đơn gốc nên nếu không chặn sẽ lọt vào tab Thiết Kế / Ép Kim...
@@ -383,6 +395,10 @@ export const orderService = {
                     // So we must include both here to match Client behavior.
                     query = query.in('status', ['HoanThanh', 'DaGiaoHang']);
                     break;
+                case 'Gấp':
+                    // Cùng công thức với số trên nút (utils/tabCounts.ts)
+                    query = query.eq('is_urgent', true).not('status', 'in', '("HoanThanh","Huy")');
+                    break;
                 case 'Tạm ngưng':
                     query = query.eq('status', 'TamNgung');
                     break;
@@ -424,6 +440,14 @@ export const orderService = {
                 case 'Kế toán':
                     break;
             }
+
+            query = applySubTabFilter(query, tab, additionalFilters?.subTab);
+        }
+
+        if (countOnly) {
+            const { count, error } = await query;
+            if (error) throw error;
+            return { data: [] as Order[], count: count || 0 };
         }
 
         // Apply Sort

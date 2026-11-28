@@ -2,6 +2,7 @@
 import React, { useMemo } from 'react';
 import { UserRole } from '../types';
 import { REWORK_TAB, SAMPLE_WAITING_TAB, SAMPLE_APPROVED_TAB } from '../constants';
+import { getSubTabs } from '../utils/tabFilters';
 
 interface StatusTabsProps {
     currentTab: string;
@@ -193,39 +194,8 @@ const StatusTabs: React.FC<StatusTabsProps> = ({ currentTab, onTabChange, curren
         );
     };
 
-    // Sub-tab definitions
-    const getSubTabs = (tabKey: string) => {
-        if (tabKey === 'Xuất hóa đơn') {
-            return [
-                { key: 'Chưa xuất', label: 'Chưa xuất' },
-                { key: 'Đã xuất', label: 'Đã xuất' }
-            ];
-        }
-        if (tabKey === 'In') {
-            return [
-                { key: 'Tất cả', label: 'Tất cả' },
-                { key: SAMPLE_WAITING_TAB, label: SAMPLE_WAITING_TAB },
-                { key: SAMPLE_APPROVED_TAB, label: SAMPLE_APPROVED_TAB }
-            ];
-        }
-        if (tabKey === REWORK_TAB) {
-            return [
-                { key: 'Chưa xong', label: 'Chưa xong' },
-                { key: 'Đã xong', label: 'Đã xong' }
-            ];
-        }
-        const taskTabs = ['Thiết Kế', 'In Khổ Lớn', 'Bế Demi', 'Gia công ngoài', 'Ép Kim'];
-        // Normalize checking
-        if (taskTabs.some(t => t === tabKey || t.normalize('NFC') === tabKey.normalize('NFC'))) {
-            return [
-                { key: 'Chưa hoàn thành', label: 'Chưa hoàn thành' },
-                { key: 'Đã hoàn thành', label: 'Đã hoàn thành' }
-            ];
-        }
-        return [];
-    };
-
-    const activeSubTabs = getSubTabs(currentTab);
+    // Danh sách nút con: utils/tabFilters.ts (cùng chỗ với bộ lọc của chúng)
+    const activeSubTabs = getSubTabs(currentTab).map(key => ({ key, label: key }));
 
     // Nút toggle trên mobile: tra bằng KHÓA đếm, không phải nhãn tab
     const mobileCountKey = getCountKey(currentTab);
@@ -235,7 +205,7 @@ const StatusTabs: React.FC<StatusTabsProps> = ({ currentTab, onTabChange, curren
 
     const renderSubTab = (subTab: { key: string, label: string }) => {
         const isActive = currentSubTab === subTab.key;
-        const count = subTabCounts?.[subTab.key] || 0;
+        const count: number | undefined = subTabCounts[subTab.key]; // chưa đếm xong / đang tìm: ẩn số
 
         let baseStyle = "px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all flex items-center gap-2 border";
         let colorStyle = "";
@@ -278,9 +248,11 @@ const StatusTabs: React.FC<StatusTabsProps> = ({ currentTab, onTabChange, curren
             >
                 <i className={`fa-solid ${icon} ${isActive ? '' : 'opacity-50'}`}></i>
                 {subTab.label}
-                <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${isActive ? 'bg-white shadow-sm' : 'bg-gray-100 text-gray-500'}`}>
-                    {count}
-                </span>
+                {count !== undefined && (
+                    <span className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold ${isActive ? 'bg-white shadow-sm' : 'bg-gray-100 text-gray-500'}`}>
+                        {count}
+                    </span>
+                )}
             </div>
         );
     };
