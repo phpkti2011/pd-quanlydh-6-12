@@ -6,12 +6,13 @@ import { formatDateTime } from '../utils/dateFormatter';
 /**
  * Duyệt hoa hồng NGOÀI GIỜ cho đơn (xem setup_sales_overtime.sql).
  * Chỉ hiện với đơn tạo ngoài giờ (order.overtime do CSDL gắn vào, không tự tính ở đây).
- * - Mọi vai trò: thấy nhãn "Ngoài giờ · Chưa duyệt / Đã duyệt".
+ * - Admin và NVKD: thấy nhãn "Ngoài giờ · Chưa duyệt / Đã duyệt".
  * - Admin: thêm nút Duyệt / Bỏ duyệt. Quyền thật nằm ở CSDL (RPC set_order_overtime_approval).
  * Duyệt hay không chỉ quyết định đơn có được cộng hoa hồng ngoài giờ hay không;
  * đơn chưa duyệt vẫn chạy và tính doanh số như đơn thường.
  */
 export const canApproveOvertime = (role?: string) => ['Admin', 'admin'].includes(role || '');
+export const canSeeOvertime = (role?: string) => ['Admin', 'admin', 'NhanVienKinhDoanh'].includes(role || '');
 
 interface Props {
     order: Order;

@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useDebounce } from './hooks/useDebounce';
 import { COLORS, REWORK_TAB, SAMPLE_WAITING_TAB, SAMPLE_APPROVED_TAB } from './constants';
 import { isAwaitingApprovalAtPrint, isSampleApprovedAtPrint } from './utils/sampleApproval';
@@ -8,7 +8,7 @@ import { buildTabCounts, prevMonthLabel } from './utils/tabCounts';
 import { getSubTabs, isTaskDone } from './utils/tabFilters';
 import { supabase } from './services/supabaseClient';
 import { authService } from './services/auth';
-import { Order, OrderStatus } from './types';
+import { Order, OrderOvertimeInfo, OrderStatus } from './types';
 import Dashboard from './components/Dashboard';
 import OrderList from './components/OrderList';
 import OrderCard from './components/OrderCard';
@@ -34,7 +34,7 @@ import CustomerReportModal from './components/reports/CustomerReportModal';
 import CustomerRevenueModal from './components/reports/CustomerRevenueModal';
 import ReworkReportModal from './components/reports/ReworkReportModal';
 import OvertimeReportModal from './components/reports/OvertimeReportModal';
-import { canApproveOvertime } from './components/OvertimeApprovalControl';
+import { canApproveOvertime, canSeeOvertime } from './components/OvertimeApprovalControl';
 import TransferCodeLookupModal from './components/reports/TransferCodeLookupModal';
 import TrackingPage from './components/TrackingPage';
 
@@ -65,8 +65,18 @@ const App: React.FC = () => {
   };
   // Số trên các nút con, đếm ở máy chủ. Ghi kèm tab để không hiện nhầm số của tab trước.
   const [subTabData, setSubTabData] = useState<{ tab: string; counts: Record<string, number> }>({ tab: '', counts: {} });
-  // Thứ tự lần tải: kết quả cũ về muộn không được đè lên kết quả mới
+  // Chống kết quả cũ đè kết quả mới: chỉ bỏ khi bộ lọc đã đổi (latestKey) hoặc đã
+  // hiện kết quả của lần tải sau đó (applied*). Không bắt người dùng đợi lần tải cuối.
   const fetchSeq = useRef(0);
+  const latestKey = useRef('');
+  const appliedList = useRef(0);
+  const appliedCounts = useRef(0);
+  // Danh sách đã xem (theo bộ lọc + trang): quay lại thì hiện ngay rồi tải bản mới
+  const listCache = useRef(new Map<string, { orders: Order[]; total: number }>());
+  const shownKey = useRef(''); // bộ lọc + trang của danh sách đang hiện
+  // Thông tin ngoài giờ tải sau danh sách, giữ lại để khung không nhấp nháy
+  const [overtimeMap, setOvertimeMap] = useState<Map<string, OrderOvertimeInfo>>(new Map());
+  const overtimeSeq = useRef(0);
   const [viewMode, setViewMode] = useState<'list' | 'board'>('board');
   const [orders, setOrders] = useState<Order[]>([]);
 
@@ -154,8 +164,9 @@ const App: React.FC = () => {
 
   // Realtime Subscription (Auto-enabled)
   useOrderSubscription({
+    userId: session?.user?.id,
     onNewOrder: () => {
-      refreshOrders(currentPage);
+      reloadOrders(currentPage);
     }
   });
 
@@ -222,20 +233,39 @@ const App: React.FC = () => {
   const refreshOrders = async (page = 1) => {
     if (!session) return;
     const seq = ++fetchSeq.current;
+    const filters = {
+      searchTerm,
+      fromDate,
+      toDate,
+      paymentVerifyStatus,
+      sortOrder: startSort,
+      filterMonth: orderMonth,
+      filterYear: orderYear,
+      includeCarryOver,
+    };
+    const key = JSON.stringify([session.user?.id, currentTab, currentSubTab, selectedSalesRep, filters]);
+    latestKey.current = key;
     setLoading(true);
-    try {
-      const filters = {
-        searchTerm,
-        fromDate,
-        toDate,
-        paymentVerifyStatus,
-        sortOrder: startSort,
-        filterMonth: orderMonth,
-        filterYear: orderYear,
-        includeCarryOver,
-      };
 
-      // 1. Fetch Paginated Orders with Sales Rep Filter AND Status (Server-side)
+    // Đổi tab / bộ lọc / trang: có bản đã xem thì hiện ngay; bộ lọc chưa xem lần nào
+    // thì để khung chờ, không hiện nhầm đơn của bộ lọc cũ.
+    const wanted = `${key}|${page}`;
+    if (wanted !== shownKey.current) {
+      const cached = listCache.current.get(wanted);
+      if (cached) {
+        shownKey.current = wanted;
+        setOrders(cached.orders);
+        setTotalOrders(cached.total);
+        setCurrentPage(page);
+      } else if (!shownKey.current.startsWith(`${key}|`)) {
+        shownKey.current = '';
+        setOrders([]);
+        setTotalOrders(0);
+      }
+    }
+
+    // 1. Fetch Paginated Orders with Sales Rep Filter AND Status (Server-side)
+    const loadList = async () => {
       const fetchPage = (p: number) => orderService.getOrders(currentTab, p, ITEMS_PER_PAGE, selectedSalesRep, {
         ...filters,
         subTab: currentSubTab,
@@ -255,16 +285,23 @@ const App: React.FC = () => {
         shownPage = 1;
         result = await fetchPage(1);
       }
-      if (seq !== fetchSeq.current) return;
+      if (key !== latestKey.current || seq < appliedList.current) return;
+      appliedList.current = seq;
+      shownKey.current = `${key}|${shownPage}`;
+      listCache.current.delete(shownKey.current);
+      listCache.current.set(shownKey.current, { orders: result.data, total: result.count });
+      if (listCache.current.size > 40) listCache.current.delete(listCache.current.keys().next().value!);
       setOrders(result.data);
       setTotalOrders(result.count);
       setCurrentPage(shownPage);
+    };
 
-      // 2. Fetch Lightweight Statuses for Tab Counts.
-      // Hai tập: đơn trong tháng đang chọn (số đỏ) và đơn tháng liền trước còn
-      // chưa xong (số xanh). Cùng đi qua buildTabCounts để chỉ có MỘT bộ công thức.
-      // Số trên nút con đếm bằng đúng truy vấn của danh sách (cả bộ lọc đang chọn).
-      // Đang tìm kiếm thì danh sách bỏ qua tab nên không đếm.
+    // 2. Fetch Lightweight Statuses for Tab Counts — chạy SONG SONG với danh sách.
+    // Hai tập: đơn trong tháng đang chọn (số đỏ) và đơn tháng liền trước còn
+    // chưa xong (số xanh). Cùng đi qua buildTabCounts để chỉ có MỘT bộ công thức.
+    // Số trên nút con đếm bằng đúng truy vấn của danh sách (cả bộ lọc đang chọn).
+    // Đang tìm kiếm thì danh sách bỏ qua tab nên không đếm.
+    const loadCounts = async () => {
       const subTabs = searchTerm ? [] : getSubTabs(currentTab);
       const [monthRows, prevMonthRows, subCounts] = await Promise.all([
         orderService.getAllOrderStatuses(orderMonth, orderYear),
@@ -278,25 +315,59 @@ const App: React.FC = () => {
           return [subTab, count] as const;
         })),
       ]);
-      if (seq !== fetchSeq.current) return;
+      if (key !== latestKey.current || seq < appliedCounts.current) return;
+      appliedCounts.current = seq;
       setTabCounts(buildTabCounts(monthRows));
       setCarryOverCounts(buildTabCounts(prevMonthRows));
       setSubTabData({ tab: currentTab, counts: Object.fromEntries(subCounts) });
+    };
 
-    } catch (error) {
-      console.error("Failed to fetch data", error);
-    } finally {
-      if (seq === fetchSeq.current) setLoading(false);
-    }
+    const logError = (error: unknown) => console.error("Failed to fetch data", error);
+    await Promise.all([
+      loadList().catch(logError).finally(() => {
+        if (seq === fetchSeq.current) setLoading(false);
+      }),
+      loadCounts().catch(logError),
+    ]);
   };
 
+  // Thẻ đơn và realtime gọi lại sau một lúc chờ: luôn dùng bản refreshOrders mới
+  // nhất, nếu không chúng tải theo bộ lọc cũ.
+  const refreshRef = useRef(refreshOrders);
+  refreshRef.current = refreshOrders;
+  const reloadOrders = useCallback((page?: number) => refreshRef.current(page), []);
+
+  // Chỉ tải lại khi ĐỔI NGƯỜI đăng nhập, không phải mỗi lần đối tượng session được
+  // gán lại (lúc mở app xảy ra nhiều lần, làm danh sách tải lặp).
   useEffect(() => {
     if (session) {
       // Reset to page 1 on filter change
       setCurrentPage(1);
       refreshOrders(1);
+    } else {
+      listCache.current.clear();
+      shownKey.current = '';
+      setOrders([]);
+      setOvertimeMap(new Map());
     }
-  }, [currentTab, currentSubTab, session, selectedSalesRep, debouncedSearchTerm, fromDate, toDate, paymentVerifyStatus, startSort, orderMonth, orderYear, includeCarryOver]); // Trigger on any filter change
+  }, [currentTab, currentSubTab, session?.user?.id, selectedSalesRep, debouncedSearchTerm, fromDate, toDate, paymentVerifyStatus, startSort, orderMonth, orderYear, includeCarryOver]); // Trigger on any filter change
+
+  // Ngoài giờ (Admin, NVKD): tải SAU khi danh sách đã hiện
+  useEffect(() => {
+    if (!canSeeOvertime(userRole)) return;
+    const ids = orders.filter(o => !o.rework_of_order_id).map(o => o.id);
+    if (!ids.length) return;
+    const seq = ++overtimeSeq.current;
+    orderService.getOvertimeInfo(ids).then(info => {
+      if (!info || seq !== overtimeSeq.current) return;
+      setOvertimeMap(prev => {
+        const next = new Map(prev);
+        ids.forEach(id => next.delete(id));
+        info.forEach((value, id) => next.set(id, value));
+        return next;
+      });
+    }).catch(error => console.error('getOvertimeInfo:', error));
+  }, [orders, userRole]);
 
 
   const handleCreateOrder = () => {
@@ -354,7 +425,7 @@ const App: React.FC = () => {
     }
     setIsModalOpen(false);
     setReworkOf(null);
-    refreshOrders(); // Use shared refresh
+    reloadOrders(); // Use shared refresh
   };
 
   const ActionButtons = [
@@ -531,6 +602,12 @@ const App: React.FC = () => {
       return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); // Default newest
     });
   }, [orders, currentTab, currentSubTab, searchTerm, fromDate, toDate, selectedSalesRep, paymentVerifyStatus, startSort]);
+
+  // Gắn thông tin ngoài giờ vào thẻ (useMemo để đối tượng đơn không đổi mỗi lần vẽ)
+  const boardOrders = useMemo(
+    () => filteredOrders.map(o => overtimeMap.has(o.id) ? { ...o, overtime: overtimeMap.get(o.id) } : o),
+    [filteredOrders, overtimeMap]
+  );
 
   if (trackingCode) {
     return <TrackingPage token={trackingCode} />;
@@ -863,12 +940,12 @@ const App: React.FC = () => {
               <>
                 {viewMode === 'board' ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-10">
-                    {filteredOrders.map(order => (
+                    {boardOrders.map(order => (
                       <OrderCard
                         key={order.id}
                         order={order}
                         onEdit={handleEditOrder}
-                        onRefresh={refreshOrders}
+                        onRefresh={reloadOrders}
                         currentUser={{ ...session?.user, role: userRole }}
                         onViewHistory={handleViewHistory}
                         onRework={handleRework}
@@ -881,7 +958,7 @@ const App: React.FC = () => {
                   <OrderList
                     orders={filteredOrders}
                     onEdit={handleEditOrder}
-                    onRefresh={refreshOrders}
+                    onRefresh={reloadOrders}
                     currentUser={{ ...session?.user, role: userRole }}
                     tabCounts={tabCounts}
                     currentTab={currentTab}

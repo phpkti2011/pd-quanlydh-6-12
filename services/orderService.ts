@@ -46,32 +46,34 @@ async function attachReworkLinks(orders: Order[]): Promise<Order[]> {
     return orders;
 }
 
+// CSDL chưa có hàm ngoài giờ (chưa chạy setup_sales_overtime.sql): thôi gọi cho
+// đến khi tải lại trang.
+let overtimeRpcMissing = false;
+
 /**
- * Gắn trạng thái duyệt "ngoài giờ" cho một danh sách đơn (xem setup_sales_overtime.sql).
+ * Trạng thái duyệt "ngoài giờ" theo mã đơn (xem setup_sales_overtime.sql).
  * Việc đơn nào là ngoài giờ do CSDL quyết định (RPC get_order_overtime_info) — đừng tự
  * tính giờ/Chủ nhật/ngày lễ ở TypeScript. Đơn không có trong kết quả = đơn thường.
- * Lỗi (vd chưa chạy SQL) chỉ ghi log, danh sách vẫn hiện bình thường.
+ * Trả về null khi không đọc được (nơi gọi giữ nguyên thông tin đang có).
  */
-async function attachOvertimeInfo(orders: Order[]): Promise<Order[]> {
-    for (const o of orders) o.overtime = null;
-    const ids = orders.filter(o => !o.rework_of_order_id).map(o => o.id);
-    if (!ids.length) return orders;
+async function fetchOvertimeInfo(ids: string[]): Promise<Map<string, OrderOvertimeInfo> | null> {
+    if (overtimeRpcMissing) return null;
+    if (!ids.length) return new Map();
 
     const { data, error } = await supabase.rpc('get_order_overtime_info', { p_order_ids: ids });
     if (error) {
-        console.error('attachOvertimeInfo:', error);
-        return orders;
+        if (error.code === 'PGRST202') overtimeRpcMissing = true;
+        console.error('fetchOvertimeInfo:', error);
+        return null;
     }
 
-    const byId = new Map<string, OrderOvertimeInfo>(
+    return new Map(
         ((data || []) as Array<OrderOvertimeInfo & { order_id: string }>).map(r => [r.order_id, {
             is_approved: !!r.is_approved,
             approved_at: r.approved_at,
             approved_by_name: r.approved_by_name,
         }])
     );
-    for (const o of orders) o.overtime = byId.get(o.id) || null;
-    return orders;
 }
 
 /** Một dòng Báo cáo đơn ngoài giờ (RPC get_overtime_orders_report). */
@@ -168,7 +170,8 @@ export const orderService = {
 
         if (error) throw error;
         await attachReworkLinks([data as Order]);
-        await attachOvertimeInfo([data as Order]);
+        const order = data as Order;
+        order.overtime = (!order.rework_of_order_id && (await fetchOvertimeInfo([order.id]))?.get(order.id)) || null;
         return data as Order;
     },
 
@@ -469,9 +472,11 @@ export const orderService = {
         if (error) throw error;
         const rows = (data || []) as Order[];
         await attachReworkLinks(rows);
-        await attachOvertimeInfo(rows);
+        // Thông tin ngoài giờ KHÔNG gắn ở đây để danh sách hiện ngay (App.tsx tải sau)
         return { data: rows, count: count || 0 };
     },
+
+    getOvertimeInfo: fetchOvertimeInfo,
 
     // Admin duyệt / bỏ duyệt hoa hồng ngoài giờ cho một đơn (RPC kiểm tra quyền Admin ở CSDL)
     async setOvertimeApproval(orderId: string, approved: boolean): Promise<void> {
