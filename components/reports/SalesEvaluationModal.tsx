@@ -362,9 +362,8 @@ const SalesEvaluationModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                             <div key={idx} className="border rounded-lg p-5 shadow-sm bg-white hover:shadow-md transition-shadow">
                                 <div className="flex justify-between items-start mb-3">
                                     <div>
-                                        <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
+                                        <h3 className="text-lg font-bold text-gray-800">
                                             {item.sales_rep_name}
-                                            {isMax && <span className="bg-yellow-100 text-yellow-800 text-xs px-2 py-0.5 rounded-full">Top Performer</span>}
                                         </h3>
                                         <div className="text-sm text-gray-500 mt-1">
                                             Doanh số đạt: <span className="font-bold text-indigo-700 text-lg">{item.personal_sales.toLocaleString('vi-VN')} đ</span>
@@ -377,10 +376,17 @@ const SalesEvaluationModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                 </div>
 
                                 {/* Detailed Metrics Grid */}
-                                <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-4">
+                                <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
                                     <div className="bg-blue-50 p-2 rounded border border-blue-100 text-center">
                                         <div className="text-xs text-blue-800 font-semibold mb-1">Số đơn hàng</div>
                                         <div className="text-lg font-bold text-blue-700">{item.total_orders || 0}</div>
+                                    </div>
+                                    {/* Cùng tập đơn với "Doanh số đạt" và "Số đơn hàng": bỏ đơn Hủy và đơn sản xuất lại */}
+                                    <div className="bg-indigo-50 p-2 rounded border border-indigo-100 text-center" title="Doanh số đạt (chưa VAT) ÷ Số đơn hàng">
+                                        <div className="text-xs text-indigo-800 font-semibold mb-1">Giá trị TB/đơn</div>
+                                        <div className="text-lg font-bold text-indigo-700">
+                                            {item.total_orders ? `${Math.round(item.personal_sales / item.total_orders).toLocaleString('vi-VN')} đ` : '-'}
+                                        </div>
                                     </div>
                                     <div className="bg-purple-50 p-2 rounded border border-purple-100 text-center">
                                         <div className="text-xs text-purple-800 font-semibold mb-1">Đơn lớn nhất</div>
