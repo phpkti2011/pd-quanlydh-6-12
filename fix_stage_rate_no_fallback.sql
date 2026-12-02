@@ -28,11 +28,13 @@
 --   Xoá luôn 2 LEFT JOIN commission_policies (chỉ dùng cho fallback đó).
 --
 -- LƯU Ý
---   * PHẢI chạy backfill_commission_stages_zero.sql NGAY SAU file này, trong
---     cùng một lượt. Ba khâu EpKim (mức chung 15), DaGiaoHang (5) và BeDemi (2)
+--   * CHẠY LẠI FILE NÀY (vd để cập nhật hệ số theo người): phải chạy
+--     setup_production_tier_override.sql TRƯỚC, và KHÔNG chạy lại
+--     backfill_commission_stages_zero.sql.
+--   * Bước chạy MỘT LẦN, đã làm xong khi sửa lỗi: backfill_commission_stages_zero.sql
+--     chạy ngay sau file này. Ba khâu EpKim (mức chung 15), DaGiaoHang (5) và BeDemi (2)
 --     xưa nay không có ô cấu hình trong modal nên mọi người đều ăn mức chung;
---     giữa 2 bước chúng tạm về 0, và backfill là thứ điền lại đúng mức đang
---     chạy để không ai bị giảm tiền.
+--     backfill là thứ điền lại đúng mức đang chạy để không ai bị giảm tiền.
 --   * Modal nhân viên đã được bổ sung ô cấu hình cho EpKim và DaGiaoHang
 --     (components/EmployeeManager.tsx -> STAGE_COMMISSION_FIELDS), nên từ nay
 --     Admin chỉnh được trực tiếp cho từng người.
@@ -44,6 +46,15 @@
 -- DROP. get_staff_activity_details và calculate_staff_commission gọi lại hàm
 -- này nên tự động đúng theo, không phải deploy lại.
 -- ============================================================================
+
+-- Chặn chạy sai thứ tự: thiếu hàm bên dưới thì lệnh CREATE vẫn qua nhưng báo cáo
+-- Thưởng HHSX sẽ lỗi với mọi người.
+DO $$
+BEGIN
+    IF to_regprocedure('public.staff_production_tier_pct(uuid,text,numeric,date)') IS NULL THEN
+        RAISE EXCEPTION 'Chưa chạy setup_production_tier_override.sql. Chạy file đó trước, rồi chạy lại file này.';
+    END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION public.get_staff_commission_rows(
     p_start_date DATE,
@@ -99,6 +110,8 @@ BEGIN
     RETURN QUERY
     WITH participated_tasks AS (
         SELECT
+            p.id         AS user_id,
+            p.role::TEXT AS user_role,
             p.full_name,
             -- Chỉ NHÂN VIÊN SẢN XUẤT bị trừ sai hỏng. Mọi vị trí khác không bị trừ.
             (p.role::TEXT = 'NhanVienSanXuat') AS is_deductible,
@@ -167,7 +180,9 @@ BEGIN
                 ELSE 0
             END AS raw_stage,
             pt.is_deductible,
-            FALSE AS is_manager
+            FALSE AS is_manager,
+            pt.user_id,
+            pt.user_role
         FROM participated_tasks pt
 
         UNION ALL
@@ -183,7 +198,9 @@ BEGIN
             o.total_amount_pre_vat * (p.product_manager_commission_rate / 100.0) AS raw_process,
             0::NUMERIC         AS raw_stage,
             FALSE              AS is_deductible,  -- quản lý sản xuất không bị trừ
-            TRUE               AS is_manager
+            TRUE               AS is_manager,
+            p.id               AS user_id,
+            p.role::TEXT       AS user_role
         FROM orders o
         CROSS JOIN profiles p
         WHERE o.status = 'HoanThanh'
@@ -205,11 +222,17 @@ BEGIN
     ),
 
     -- Tổng thưởng từng dòng sau hệ số (chưa trừ)
+    -- Hệ số theo TỪNG NGƯỜI (mức sàn Quản lý SX, mốc Admin chọn riêng). Quy tắc nằm ở
+    -- staff_production_tier_pct: phải chạy setup_production_tier_override.sql trước.
     rows_gross AS (
         SELECT
             b.*,
-            (b.raw_process + b.raw_stage) * v_tier_pct / 100.0 AS gross_total
+            t.eff_pct,
+            (b.raw_process + b.raw_stage) * t.eff_pct / 100.0 AS gross_total
         FROM base_rows b
+        CROSS JOIN LATERAL (
+            SELECT public.staff_production_tier_pct(b.user_id, b.user_role, v_tier_pct, p_start_date) AS eff_pct
+        ) t
     ),
 
     -- Gộp theo NGƯỜI: trùng tên chỉ tính 1, gộp cả dòng công đoạn lẫn dòng quản lý
@@ -272,7 +295,7 @@ BEGIN
                                    ELSE 1 END, 0),
         ROUND(a.gross_total - a.deduct_val, 0),
         ROUND(a.deduct_val, 0),
-        v_tier_pct,
+        a.eff_pct,
         a.is_manager
     FROM applied a;
 END;

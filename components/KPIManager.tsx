@@ -5,6 +5,7 @@ import { commissionService } from '../services/commissionService';
 import { Profile, SalesTarget, CommissionPolicy, ProductionTierSummary } from '../types';
 import { COLORS } from '../constants';
 import SalesOvertimeConfig from './SalesOvertimeConfig';
+import ProductionManagerTierConfig from './ProductionManagerTierConfig';
 
 interface KPIManagerProps {
     isOpen: boolean;
@@ -327,7 +328,10 @@ const KPIManager: React.FC<KPIManagerProps> = ({ isOpen, onClose }) => {
                 {/* Content */}
                 <div className="flex-1 overflow-auto p-6">
                     {activeTab === 'production' ? (
-                        <ProductionTierTab month={selectedMonth} year={selectedYear} copyTrigger={productionCopyTrigger} />
+                        <>
+                            <ProductionTierTab month={selectedMonth} year={selectedYear} copyTrigger={productionCopyTrigger} />
+                            <ProductionManagerTierConfig />
+                        </>
                     ) : activeTab === 'sales' ? (
                         <>
                             <SalesTierTable employees={employees} commissionTiers={commissionTiers} setCommissionTiers={setCommissionTiers} />

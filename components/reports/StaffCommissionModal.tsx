@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { commissionService } from '../../services/commissionService';
 import { compareVietnameseName } from '../../utils/nameSort';
-import { StaffCommissionResult, ProductionTierSummary } from '../../types';
+import { StaffCommissionResult, ProductionTierSummary, ProductionTierAdjustment } from '../../types';
 
 interface DetailItem {
     order_code: string;
@@ -64,6 +64,17 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
+    // Hệ số riêng từng người (setup_production_tier_override.sql). `shown` là khoảng ngày của
+    // báo cáo ĐANG HIỂN THỊ; tháng áp dụng lấy theo "Từ ngày", đúng như CSDL tính.
+    const [adjustments, setAdjustments] = useState<ProductionTierAdjustment[]>([]);
+    const [shown, setShown] = useState<{ start: string; end: string; month: number; year: number } | null>(null);
+    const [tierOptions, setTierOptions] = useState<number[]>([]);
+    const [companyPct, setCompanyPct] = useState(0);
+    const [editingName, setEditingName] = useState<string | null>(null);
+    const [draftPct, setDraftPct] = useState('');   // '' = theo KPI
+    const [draftNote, setDraftNote] = useState('');
+    const [saving, setSaving] = useState(false);
+
     // Helper to update dates from Month/Year selection
     const toLocalISO = (d: Date) => {
         const year = d.getFullYear();
@@ -110,6 +121,9 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
             updateDatesFromMonthYear(currentMonth, currentYear);
 
             setResults([]);
+            setAdjustments([]);
+            setShown(null);
+            setEditingName(null);
             setError(null);
             setExpandedUser(null);
             setDetails([]);
@@ -117,7 +131,12 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
         }
     }, [isOpen]);
 
-    const handleCalculate = async () => {
+    const handleCalculate = async (
+        from = startDate,
+        to = endDate,
+        month = selectedMonth,
+        year = selectedYear
+    ) => {
         // Không xác định được xem thưởng của ai thì TỪ CHỐI, không gọi API.
         // Nếu gọi với tên rỗng, phía CSDL hiểu là "lấy tất cả mọi người".
         if (scope.blocked) {
@@ -128,21 +147,77 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
 
         setLoading(true);
         setError(null);
+        setEditingName(null);
         try {
-            const [data, summary, source] = await Promise.all([
-                commissionService.calculateStaffCommission(startDate, endDate, scope.filterName),
-                commissionService.getProductionCommissionSummary(selectedMonth, selectedYear),
-                commissionService.getProductionTierSource(selectedMonth, selectedYear)
+            const [startYear, startMonth] = from.split('-').map(Number);
+            const [data, summary, source, adjusted] = await Promise.all([
+                commissionService.calculateStaffCommission(from, to, scope.filterName),
+                commissionService.getProductionCommissionSummary(month, year),
+                commissionService.getProductionTierSource(month, year),
+                commissionService.getProductionTierAdjustments(startMonth, startYear)
             ]);
+            // Mốc được chọn phải là mốc của tháng áp dụng, có thể khác ô Tháng/Năm nếu sửa ngày tay
+            const periodSummary = startMonth === month && startYear === year
+                ? summary
+                : await commissionService.getProductionCommissionSummary(startMonth, startYear);
+
             setResults(data);
-            setResultsMonth(selectedMonth);
-            setResultsYear(selectedYear);
+            setResultsMonth(month);
+            setResultsYear(year);
             setTierSummary(summary);
             setTierSource(source);
+            setAdjustments(adjusted);
+            setShown({ start: from, end: to, month: startMonth, year: startYear });
+            setTierOptions(
+                Array.from(new Set((periodSummary?.all_tiers || []).map(t => Number(t.rate))))
+                    .sort((a, b) => a - b)
+            );
+            setCompanyPct(Number(periodSummary?.current_tier_pct || 0));
         } catch (err: any) {
             setError(err.message || 'Lỗi khi tính toán.');
         } finally {
             setLoading(false);
+        }
+    };
+
+    // Báo cáo gộp theo TÊN, nên tra người theo tên. Trùng tên thì không cho sửa
+    // (không biết chắc đang chỉnh cho ai).
+    const findAdjustment = (name: string): { person: ProductionTierAdjustment | null; duplicated: boolean } => {
+        const same = adjustments.filter(a => a.full_name === name);
+        const active = same.filter(a => !a.is_deleted);
+        const list = active.length > 0 ? active : same;
+        return { person: list.length === 1 ? list[0] : null, duplicated: list.length > 1 };
+    };
+
+    const openEditor = (person: ProductionTierAdjustment) => {
+        if (editingName === person.full_name) {
+            setEditingName(null);
+            return;
+        }
+        setEditingName(person.full_name);
+        setDraftPct(person.override_pct != null ? String(Number(person.override_pct)) : '');
+        setDraftNote(person.note || '');
+    };
+
+    const saveOverride = async (person: ProductionTierAdjustment) => {
+        if (!shown) return;
+        setSaving(true);
+        try {
+            await commissionService.setProductionTierOverride(
+                person.user_id,
+                shown.month,
+                shown.year,
+                draftPct === '' ? null : Number(draftPct),
+                draftNote.trim()
+            );
+            // Số của người này đổi (và có thể cả phần chia trừ sai hỏng) -> tính lại, đóng chi tiết cũ
+            setExpandedUser(null);
+            setDetails([]);
+            await handleCalculate(shown.start, shown.end, resultsMonth, resultsYear);
+        } catch (err: any) {
+            alert('Không lưu được hệ số: ' + (err.message || err));
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -288,7 +363,7 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                 />
                             </div>
                             <button
-                                onClick={handleCalculate}
+                                onClick={() => handleCalculate()}
                                 disabled={loading}
                                 className={`px-4 py-2 rounded-md text-white font-medium ${loading ? 'bg-gray-400' : 'bg-purple-600 hover:bg-purple-700'
                                     }`}
@@ -411,7 +486,14 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                 </thead>
                                 <tbody className="bg-white divide-y divide-gray-200">
                                     {sortedResults.length > 0 ? (
-                                        sortedResults.map((item, index) => (
+                                        sortedResults.map((item, index) => {
+                                            const { person, duplicated } = findAdjustment(item.participant_name);
+                                            const isOverridden = person?.override_pct != null;
+                                            const isFixedManager = person?.manager_floor_pct != null;
+                                            // Quản lý SX dùng mức cố định, không chỉnh tay (CSDL cũng chặn)
+                                            const canEdit = isSuperAdmin && !!person && person.user_role !== 'QuanLySanXuat';
+
+                                            return (
                                             <React.Fragment key={index}>
                                                 <tr
                                                     className={`hover:bg-gray-50 cursor-pointer transition-colors ${expandedUser === item.participant_name ? 'bg-purple-50' : ''}`}
@@ -436,6 +518,31 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                                         ) : (
                                                             <span className="text-xs text-gray-400">—</span>
                                                         )}
+                                                        {canEdit && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={e => { e.stopPropagation(); openEditor(person!); }}
+                                                                className="ml-2 text-gray-400 hover:text-purple-700"
+                                                                title="Chọn mốc thưởng riêng cho tháng này"
+                                                            >
+                                                                <i className="fa-solid fa-pen text-xs"></i>
+                                                            </button>
+                                                        )}
+                                                        {isSuperAdmin && duplicated && (
+                                                            <i className="fa-solid fa-triangle-exclamation ml-2 text-amber-500 text-xs"
+                                                                title="Có nhiều tài khoản trùng tên này nên không chỉnh được. Đổi tên cho khác nhau trong Quản lý Nhân viên."></i>
+                                                        )}
+                                                        {isOverridden && (
+                                                            <div className="text-[10px] font-bold text-indigo-600 mt-0.5" title={person?.note || undefined}>
+                                                                Admin chỉnh
+                                                            </div>
+                                                        )}
+                                                        {isFixedManager && (
+                                                            <div className="text-[10px] font-bold text-teal-600 mt-0.5"
+                                                                title={`Quản lý sản xuất: tối thiểu ${Number(person!.manager_floor_pct)}%, công ty đạt mốc cao hơn thì theo mốc`}>
+                                                                Cố định QLSX
+                                                            </div>
+                                                        )}
                                                     </td>
                                                     {isSuperAdmin && (
                                                         <td className="px-6 py-4 whitespace-nowrap text-sm text-right">
@@ -446,6 +553,59 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                                     )}
                                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-right text-purple-700 font-bold">{(item.total_comm || 0).toLocaleString('vi-VN')} đ</td>
                                                 </tr>
+                                                {canEdit && editingName === item.participant_name && shown && (
+                                                    <tr>
+                                                        <td colSpan={isSuperAdmin ? 6 : 5} className="px-6 py-3 bg-indigo-50 border-b border-indigo-100">
+                                                            <div className="flex flex-wrap items-end gap-3 text-sm">
+                                                                <label>
+                                                                    <span className="block text-xs font-medium text-gray-600 mb-1">
+                                                                        Hệ số của {item.participant_name}, tháng {shown.month}/{shown.year}
+                                                                    </span>
+                                                                    <select
+                                                                        value={draftPct}
+                                                                        onChange={e => setDraftPct(e.target.value)}
+                                                                        className="border rounded px-2 py-1.5 bg-white"
+                                                                    >
+                                                                        <option value="">Theo KPI (công ty: {companyPct}%)</option>
+                                                                        {tierOptions.map(rate => (
+                                                                            <option key={rate} value={String(rate)}>Mốc {rate}%</option>
+                                                                        ))}
+                                                                        {/* Mốc đã chọn trước đây nhưng bảng mốc của tháng đã sửa */}
+                                                                        {draftPct !== '' && !tierOptions.includes(Number(draftPct)) && (
+                                                                            <option value={draftPct} disabled>{draftPct}% (không còn trong bảng mốc)</option>
+                                                                        )}
+                                                                    </select>
+                                                                </label>
+                                                                <label className="flex-1 min-w-[180px]">
+                                                                    <span className="block text-xs font-medium text-gray-600 mb-1">Ghi chú (không bắt buộc)</span>
+                                                                    <input
+                                                                        type="text"
+                                                                        value={draftNote}
+                                                                        onChange={e => setDraftNote(e.target.value)}
+                                                                        disabled={draftPct === ''}
+                                                                        placeholder="Lý do chỉnh"
+                                                                        className="w-full border rounded px-2 py-1.5 disabled:bg-gray-100"
+                                                                    />
+                                                                </label>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => saveOverride(person!)}
+                                                                    disabled={saving || (draftPct !== '' && !tierOptions.includes(Number(draftPct)))}
+                                                                    className="px-4 py-1.5 rounded bg-purple-600 text-white font-medium hover:bg-purple-700 disabled:bg-gray-400"
+                                                                >
+                                                                    {saving ? <i className="fa-solid fa-spinner fa-spin"></i> : 'Lưu'}
+                                                                </button>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => setEditingName(null)}
+                                                                    className="px-3 py-1.5 rounded border border-gray-300 bg-white text-gray-700 hover:bg-gray-100"
+                                                                >
+                                                                    Đóng
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                )}
                                                 {expandedUser === item.participant_name && (
                                                     <tr>
                                                         <td colSpan={isSuperAdmin ? 6 : 5} className="px-4 py-4 bg-gray-50 border-b border-gray-200">
@@ -501,7 +661,8 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                                     </tr>
                                                 )}
                                             </React.Fragment>
-                                        ))
+                                            );
+                                        })
                                     ) : (
                                         <tr>
                                             <td colSpan={isSuperAdmin ? 6 : 5} className="px-6 py-8 text-center text-gray-500">
@@ -546,6 +707,10 @@ const StaffCommissionModal: React.FC<Props> = ({ isOpen, onClose, currentUserRol
                                 <p><strong className="text-gray-900">3. Thưởng Hoa Hồng Sản Xuất (Hệ số mốc doanh số):</strong></p>
                                 <p className="pl-3 font-mono text-gray-600 bg-gray-50 inline-block rounded px-1 py-0.5 mb-1">
                                     Thưởng thực nhận = (Thưởng CV Chính + Thưởng CV Phụ) × Hệ số mốc doanh số công ty
+                                </p>
+                                <p className="pl-3 text-gray-600">
+                                    Ngoại lệ: <strong>Cố định QLSX</strong> là Quản lý sản xuất, hệ số không thấp hơn mức cố định, công ty đạt mốc cao hơn thì theo mốc.
+                                    <strong> Admin chỉnh</strong> là hệ số bằng mốc Admin chọn riêng cho người đó trong tháng.
                                 </p>
                                 <p className="mt-2 text-[10px] italic">* Tỉ lệ Commission được ưu tiên lấy theo cấu hình Cá Nhân, nếu không có sẽ lấy theo cấu hình Chung.</p>
                             </div>

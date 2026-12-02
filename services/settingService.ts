@@ -14,8 +14,17 @@ export interface BankSettings {
 
 export const SETTING_KEYS = {
     BANK_CONFIG: 'bank_config',
-    SALES_OVERTIME: 'sales_overtime_commission'
+    SALES_OVERTIME: 'sales_overtime_commission',
+    PRODUCTION_MANAGER_TIER: 'production_manager_tier'
 };
+
+/** Mức sàn hệ số thưởng của Quản lý sản xuất (setup_production_tier_override.sql). */
+export interface ProductionManagerTierConfig {
+    min_pct: number;         // hệ số tối thiểu, vd 100 = ×100%
+    effective_from: string;  // YYYY-MM-01: áp dụng từ tháng này trở đi
+}
+
+export const DEFAULT_PRODUCTION_MANAGER_TIER: ProductionManagerTierConfig = { min_pct: 100, effective_from: '2026-12-01' };
 
 /** Cấu hình hoa hồng ngoài giờ NVKD (setup_sales_overtime.sql). Việc xét "ngoài giờ" nằm ở CSDL. */
 export interface SalesOvertimeConfig {

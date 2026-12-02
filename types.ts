@@ -233,6 +233,17 @@ export interface StaffCommissionResult {
   completed_order_count?: number;
 }
 
+// Hệ số thưởng sản xuất riêng của một người trong tháng (get_production_tier_adjustments)
+export interface ProductionTierAdjustment {
+  user_id: string;
+  full_name: string;
+  user_role: string;
+  is_deleted: boolean;
+  override_pct: number | null;      // mốc Admin đã chọn, null = theo KPI
+  manager_floor_pct: number | null; // mức sàn nếu là Quản lý SX và tháng đã áp dụng
+  note: string | null;              // chỉ Admin / Kế toán nhận được
+}
+
 // Khoản trừ do sản xuất làm sai hỏng, nhập theo tháng, chỉ Admin xem/sửa được
 export interface DefectDeduction {
   id: string;

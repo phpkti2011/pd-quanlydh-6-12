@@ -198,6 +198,8 @@ BEGIN
     RETURN QUERY
     WITH participated_tasks AS (
         SELECT
+            p.id         AS user_id,
+            p.role::TEXT AS user_role,
             p.full_name,
             -- Chỉ NHÂN VIÊN SẢN XUẤT bị trừ sai hỏng. Mọi vị trí khác không bị trừ.
             (p.role::TEXT = 'NhanVienSanXuat') AS is_deductible,
@@ -266,7 +268,9 @@ BEGIN
                 ELSE 0
             END AS raw_stage,
             pt.is_deductible,
-            FALSE AS is_manager
+            FALSE AS is_manager,
+            pt.user_id,
+            pt.user_role
         FROM participated_tasks pt
 
         UNION ALL
@@ -282,7 +286,9 @@ BEGIN
             o.total_amount_pre_vat * (p.product_manager_commission_rate / 100.0) AS raw_process,
             0::NUMERIC         AS raw_stage,
             FALSE              AS is_deductible,  -- quản lý sản xuất không bị trừ
-            TRUE               AS is_manager
+            TRUE               AS is_manager,
+            p.id               AS user_id,
+            p.role::TEXT       AS user_role
         FROM orders o
         CROSS JOIN profiles p
         WHERE o.status = 'HoanThanh'
@@ -304,11 +310,17 @@ BEGIN
     ),
 
     -- Tổng thưởng từng dòng sau hệ số (chưa trừ)
+    -- Hệ số theo TỪNG NGƯỜI (mức sàn Quản lý SX, mốc Admin chọn riêng). Quy tắc nằm ở
+    -- staff_production_tier_pct: phải chạy setup_production_tier_override.sql trước.
     rows_gross AS (
         SELECT
             b.*,
-            (b.raw_process + b.raw_stage) * v_tier_pct / 100.0 AS gross_total
+            t.eff_pct,
+            (b.raw_process + b.raw_stage) * t.eff_pct / 100.0 AS gross_total
         FROM base_rows b
+        CROSS JOIN LATERAL (
+            SELECT public.staff_production_tier_pct(b.user_id, b.user_role, v_tier_pct, p_start_date) AS eff_pct
+        ) t
     ),
 
     -- Gộp theo NGƯỜI: trùng tên chỉ tính 1, gộp cả dòng công đoạn lẫn dòng quản lý
@@ -371,7 +383,7 @@ BEGIN
                                    ELSE 1 END, 0),
         ROUND(a.gross_total - a.deduct_val, 0),
         ROUND(a.deduct_val, 0),
-        v_tier_pct,
+        a.eff_pct,
         a.is_manager
     FROM applied a;
 END;

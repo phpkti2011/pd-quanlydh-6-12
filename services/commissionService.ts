@@ -1,6 +1,6 @@
 
 import { supabase } from './supabaseClient';
-import { SalesCommissionResult, StaffCommissionResult, CommissionPolicy, ProductionTierSummary, DefectDeduction } from '../types';
+import { SalesCommissionResult, StaffCommissionResult, CommissionPolicy, ProductionTierSummary, DefectDeduction, ProductionTierAdjustment } from '../types';
 
 export const commissionService = {
     /**
@@ -332,6 +332,37 @@ export const commissionService = {
             return data[0] as ProductionTierSummary;
         }
         return null;
+    },
+
+    // ===== HỆ SỐ RIÊNG TỪNG NGƯỜI (setup_production_tier_override.sql) =====
+    // Quy tắc tính nằm ở CSDL (staff_production_tier_pct); ở đây chỉ đọc để gắn nhãn
+    // và gửi lựa chọn của Admin.
+
+    async getProductionTierAdjustments(month: number, year: number): Promise<ProductionTierAdjustment[]> {
+        const { data, error } = await supabase.rpc('get_production_tier_adjustments', {
+            p_month: month,
+            p_year: year
+        });
+
+        // Chưa chạy SQL thì báo cáo vẫn phải hiện, chỉ thiếu nhãn và nút sửa
+        if (error) {
+            console.error('getProductionTierAdjustments Error:', error);
+            return [];
+        }
+        return (data || []) as ProductionTierAdjustment[];
+    },
+
+    /** tierPct = null: bỏ mốc chọn riêng, về theo KPI. Chỉ Admin gọi được. */
+    async setProductionTierOverride(userId: string, month: number, year: number, tierPct: number | null, note?: string) {
+        const { error } = await supabase.rpc('set_production_tier_override', {
+            p_user_id: userId,
+            p_month: month,
+            p_year: year,
+            p_tier_pct: tierPct,
+            p_note: note || null
+        });
+
+        if (error) throw new Error(error.message);
     },
 
     // ===== TRỪ SAI HỎNG SẢN XUẤT =====
