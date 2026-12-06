@@ -28,6 +28,10 @@
 -- fix_revenue_final_v3.sql có hàm get_dashboard_stats* cũ. Giao diện không gọi
 -- chúng nữa; ĐỪNG chạy lại.
 --
+-- Bảng "Doanh số theo nguồn khách hàng" (khách mới / khách cũ) lấy từ khoá
+-- 'sourceBreakdown' của hàm này. Đã chạy file này trước đó thì CHẠY LẠI để có khoá mới
+-- (an toàn: CREATE OR REPLACE, chữ ký không đổi).
+--
 -- Chạy trong Supabase SQL Editor. Chỉ file này. Chạy XONG rồi mới deploy giao
 -- diện Tổng quan (dashboardService.ts gọi hàm này).
 -- ==============================================================================
@@ -108,6 +112,32 @@ BEGIN
         FROM normal n JOIN first_orders f ON f.customer_id = n.customer_id
         WHERE n.id <> f.first_id
     ),
+    -- Khách mới / khách cũ của TỪNG KHÁCH có đơn trong kỳ: khách mới = đơn đầu tiên từ
+    -- trước tới nay nằm trong kỳ. Mọi đơn của khách mới trong kỳ đều tính "khách mới"
+    -- (khách đó do kênh này mang về), nên tổng mới + cũ luôn bằng tổng đơn trong kỳ.
+    customer_kind AS (
+        SELECT f.customer_id, (f.first_id IN (SELECT id FROM normal)) AS is_new
+        FROM first_orders f
+    ),
+    -- Hiệu quả từng nguồn khách hàng. Doanh số CHƯA VAT, cùng cách tính với thẻ
+    -- 'revenueNoVAT' (đơn tạo trong kỳ, bỏ đơn Huy và đơn sản xuất lại); không trừ
+    -- chi phí làm lại vì khoản đó không gắn được vào một nguồn.
+    -- Khách chưa ghi nguồn gom vào 'Chưa có nguồn' để tổng các dòng khớp thẻ doanh thu.
+    -- Nguồn lấy theo hồ sơ khách hàng hiện tại (customers.source).
+    by_source AS (
+        SELECT
+            COALESCE(NULLIF(c.source, ''), 'Chưa có nguồn') AS source,
+            COUNT(DISTINCT n.customer_id) FILTER (WHERE COALESCE(k.is_new, FALSE))     AS new_customers,
+            COUNT(DISTINCT n.customer_id) FILTER (WHERE NOT COALESCE(k.is_new, FALSE)) AS returning_customers,
+            COUNT(*) FILTER (WHERE COALESCE(k.is_new, FALSE))                          AS new_orders,
+            COUNT(*) FILTER (WHERE NOT COALESCE(k.is_new, FALSE))                      AS returning_orders,
+            COALESCE(SUM(n.total_amount - n.vat_amount) FILTER (WHERE COALESCE(k.is_new, FALSE)), 0)     AS new_revenue,
+            COALESCE(SUM(n.total_amount - n.vat_amount) FILTER (WHERE NOT COALESCE(k.is_new, FALSE)), 0) AS returning_revenue
+        FROM normal n
+        LEFT JOIN customers c      ON c.id = n.customer_id
+        LEFT JOIN customer_kind k  ON k.customer_id = n.customer_id
+        GROUP BY 1
+    ),
     -- Doanh số hoàn thành chưa VAT, trừ chi phí làm lại (quy tắc mốc 01/03/2026)
     completed AS (
         SELECT COALESCE(SUM(COALESCE(o.total_amount_pre_vat, 0) - COALESCE(o.rework_cost, 0)), 0) AS amount
@@ -159,6 +189,18 @@ BEGIN
                    WHERE c.source IS NOT NULL AND c.source <> ''
                    GROUP BY c.source) s),
             '{}'::JSONB),
+        'sourceBreakdown', COALESCE(
+            (SELECT jsonb_agg(jsonb_build_object(
+                        'source', s.source,
+                        'newCustomers', s.new_customers,
+                        'returningCustomers', s.returning_customers,
+                        'newOrders', s.new_orders,
+                        'returningOrders', s.returning_orders,
+                        'newRevenue', s.new_revenue,
+                        'returningRevenue', s.returning_revenue
+                    ) ORDER BY (s.new_revenue + s.returning_revenue) DESC, s.source)
+             FROM by_source s),
+            '[]'::JSONB),
         'salesByEmployee', COALESCE(
             (SELECT jsonb_agg(jsonb_build_object('name', name, 'sales', sales) ORDER BY sales DESC) FROM by_employee),
             '[]'::JSONB),

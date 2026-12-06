@@ -560,6 +560,80 @@ const Dashboard: React.FC<DashboardProps> = ({ currentUser, onEditOrder, onRewor
               </ResponsiveContainer>
             </div>
           </div>
+
+          {/* Doanh số theo nguồn khách hàng (khách mới / khách cũ) */}
+          {(stats.sourceBreakdown || []).length > 0 && (() => {
+            const rows = stats.sourceBreakdown;
+            const sum = (pick: (r: typeof rows[number]) => number) => rows.reduce((s, r) => s + pick(r), 0);
+            const grandRevenue = sum(r => r.newRevenue + r.returningRevenue);
+            const pct = (v: number) => (grandRevenue > 0 ? ((v / grandRevenue) * 100).toFixed(1) + '%' : '-');
+            return (
+              <div className="bg-white rounded-lg shadow-sm border border-gray-100 overflow-hidden lg:col-span-2">
+                <div className="px-4 py-3 border-b border-gray-100 bg-gray-50">
+                  <h3 className="font-bold text-gray-700">
+                    <i className="fa-solid fa-bullseye mr-2"></i>Doanh số theo nguồn khách hàng (chưa VAT)
+                  </h3>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Khách mới = đơn đầu tiên của khách nằm trong kỳ đang xem; mọi đơn của họ trong kỳ tính là khách mới.
+                    Không tính đơn Hủy và đơn sản xuất lại. Nguồn lấy theo hồ sơ khách hàng.
+                  </p>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="bg-gray-50 text-gray-600 font-medium">
+                      <tr>
+                        <th className="px-4 py-2.5">Nguồn</th>
+                        <th className="px-4 py-2.5 text-right">Khách mới</th>
+                        <th className="px-4 py-2.5 text-right">DS khách mới</th>
+                        <th className="px-4 py-2.5 text-right">Khách cũ</th>
+                        <th className="px-4 py-2.5 text-right">DS khách cũ</th>
+                        <th className="px-4 py-2.5 text-right">Tổng số đơn</th>
+                        <th className="px-4 py-2.5 text-right">Tổng doanh số</th>
+                        <th className="px-4 py-2.5 text-right">Tỷ trọng</th>
+                        <th className="px-4 py-2.5 text-right">TB/đơn</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100">
+                      {rows.map(r => {
+                        const revenue = r.newRevenue + r.returningRevenue;
+                        const orders = r.newOrders + r.returningOrders;
+                        return (
+                          <tr key={r.source} className="hover:bg-gray-50">
+                            <td className="px-4 py-2.5 font-medium text-gray-800">{r.source}</td>
+                            <td className="px-4 py-2.5 text-right">{fmt(r.newCustomers)}</td>
+                            <td className="px-4 py-2.5 text-right text-purple-700">{fmt(r.newRevenue)}</td>
+                            <td className="px-4 py-2.5 text-right">{fmt(r.returningCustomers)}</td>
+                            <td className="px-4 py-2.5 text-right text-orange-600">{fmt(r.returningRevenue)}</td>
+                            <td className="px-4 py-2.5 text-right">{fmt(orders)}</td>
+                            <td className="px-4 py-2.5 text-right font-bold text-gray-800">{fmt(revenue)}</td>
+                            <td className="px-4 py-2.5 text-right text-gray-600">{pct(revenue)}</td>
+                            <td className="px-4 py-2.5 text-right text-gray-600">{orders > 0 ? fmt(Math.round(revenue / orders)) : '-'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="bg-gray-50 font-bold text-gray-800">
+                      <tr>
+                        <td className="px-4 py-2.5">Tổng</td>
+                        <td className="px-4 py-2.5 text-right">{fmt(sum(r => r.newCustomers))}</td>
+                        <td className="px-4 py-2.5 text-right text-purple-700">{fmt(sum(r => r.newRevenue))}</td>
+                        <td className="px-4 py-2.5 text-right">{fmt(sum(r => r.returningCustomers))}</td>
+                        <td className="px-4 py-2.5 text-right text-orange-600">{fmt(sum(r => r.returningRevenue))}</td>
+                        <td className="px-4 py-2.5 text-right">{fmt(sum(r => r.newOrders + r.returningOrders))}</td>
+                        <td className="px-4 py-2.5 text-right">{fmt(grandRevenue)}</td>
+                        <td className="px-4 py-2.5 text-right">{grandRevenue > 0 ? '100%' : '-'}</td>
+                        <td className="px-4 py-2.5 text-right">
+                          {sum(r => r.newOrders + r.returningOrders) > 0
+                            ? fmt(Math.round(grandRevenue / sum(r => r.newOrders + r.returningOrders)))
+                            : '-'}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

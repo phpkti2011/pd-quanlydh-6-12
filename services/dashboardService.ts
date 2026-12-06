@@ -19,6 +19,16 @@ export interface DashboardStats {
     dailyRevenue: { date: string; revenue: number }[];
     statusCounts: Record<string, number>;
     sourceCounts: Record<string, number>;
+    // Hiệu quả từng nguồn khách hàng, doanh số CHƯA VAT (khách mới / khách cũ)
+    sourceBreakdown: {
+        source: string;
+        newCustomers: number;
+        returningCustomers: number;
+        newOrders: number;
+        returningOrders: number;
+        newRevenue: number;
+        returningRevenue: number;
+    }[];
     salesByEmployee: { name: string; sales: number }[];
     incompleteOrders: Order[];
     newCustomersList: {
@@ -80,6 +90,7 @@ export const dashboardService = {
             dailyRevenue: r.dailyRevenue || [],
             statusCounts: r.statusCounts || {},
             sourceCounts: r.sourceCounts || {},
+            sourceBreakdown: r.sourceBreakdown || [],
             salesByEmployee: r.salesByEmployee || [],
             incompleteOrders: (r.incompleteOrders || []) as Order[],
             newCustomersList: r.newCustomersList || [],
