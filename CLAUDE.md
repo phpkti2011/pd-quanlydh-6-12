@@ -2,6 +2,14 @@
 
 Đọc hết trước khi sửa bất cứ thứ gì. Mỗi quy tắc dưới đây đều đúc từ một lỗi đã xảy ra thật.
 
+## BẮT BUỘC: đọc quy chế thưởng trước khi đụng vào bất cứ thứ gì liên quan đến thưởng
+
+Mọi việc liên quan đến **hoa hồng, thưởng, hệ số, mốc, chỉ tiêu, trừ sai hỏng, ngoài giờ** (SQL, hàm RPC, báo cáo Thưởng NVKD / Thưởng HHSX, Thiết lập KPI, thông báo mốc thưởng) phải **đọc `docs/QUY_CHE_TINH_THUONG.md` trước**. Đó là quy chế theo từng bộ phận (Kinh doanh, Sản xuất, Quản lý sản xuất, Thiết kế/Bình file, Admin/Kế toán), kèm công thức, ví dụ, bản đồ hàm nguồn và các giới hạn đã biết.
+
+- **Tài liệu là nguồn sự thật về quy chế.** Code lệch tài liệu thì dừng lại và hỏi người dùng quy chế nào đúng, đừng tự chọn.
+- **Đổi quy chế thì cập nhật tài liệu trong cùng đợt**: sửa `docs/QUY_CHE_TINH_THUONG.md`, thêm một dòng vào mục "Lịch sử thay đổi quy chế", rồi tạo lại PDF bằng `npm i --no-save marked` (lần đầu) và `node scripts/build_quy_che_pdf.mjs`. Không sửa tay file PDF. Commit cả `.md` lẫn `.pdf`.
+- Con số cấu hình (mốc, chỉ tiêu, %) nằm trong CSDL, tài liệu chỉ ghi số minh họa. Đừng ghi số thật vào tài liệu như thể là quy tắc cố định.
+
 ## CSDL: Supabase, SQL chạy tay
 
 - **Không dùng migrations.** Mọi file `*.sql` ở thư mục gốc được **chạy tay** trong Supabase Dashboard → SQL Editor. Code không tự chạy chúng.
