@@ -343,4 +343,26 @@ Mỗi quy tắc dưới đây đã từng gây lỗi thật. Chi tiết kỹ thu
 | 12/2026 | **Mức sàn 100%** cho Quản lý sản xuất (từ tháng 12/2026) và Admin chọn **hệ số riêng từng nhân viên** theo tháng, trong các mốc của tháng đó |
 | 12/2026 | Màn đánh giá NVKD thêm giá trị trung bình mỗi đơn, bỏ nhãn "Top Performer" (không ảnh hưởng thưởng) |
 
+| 12/2026 | Thêm 3 tài liệu riêng cho nhân viên (Kinh doanh, Sản xuất, Quản lý sản xuất) ở `docs/nhan-vien/` |
+
 *Khi thay đổi quy chế, thêm một dòng vào bảng này.*
+
+---
+
+## 8. Tài liệu phát cho nhân viên
+
+Ba tài liệu viết bằng ngôn ngữ đời thường, **phát cho nhân viên** (không có tên hàm hay tên file SQL). Mốc, chỉ tiêu, % trong đó chỉ là **số ví dụ**, kèm bảng "của tôi" để quản lý điền tay.
+
+| File (cả `.md` và `.pdf`) | Người đọc |
+|---|---|
+| `docs/nhan-vien/QUY_CHE_THUONG_KINH_DOANH` | Nhân viên kinh doanh |
+| `docs/nhan-vien/QUY_CHE_THUONG_SAN_XUAT` | Nhân viên sản xuất, thiết kế, bình file |
+| `docs/nhan-vien/QUY_CHE_THUONG_QUAN_LY_SAN_XUAT` | Quản lý sản xuất |
+
+**Quy tắc giữ cho các file này không lệch với bản tổng:**
+
+- Đổi quy chế ở bản tổng thì **sửa luôn file nhân viên của bộ phận liên quan** trong cùng đợt, rồi chạy `node scripts/build_quy_che_pdf.mjs` để tạo lại **cả 4 PDF**.
+- Tài liệu sản xuất cho nhân viên **cố ý không nhắc khoản trừ sai hỏng** (quyết định của Admin). Đừng thêm mục đó vào nếu chưa được Admin đồng ý.
+- Tài liệu nhân viên cũng cố ý **không nhắc Cán màng** (chưa có ô cấu hình, xem mục 6).
+- Nhân viên giao hàng (`NhanVienGiaoHang`, có trong menu Thưởng HHSX ở `App.tsx` nhưng không có trong danh sách vai trò của `types.ts`) tính theo cách của nhóm sản xuất; chưa có tài liệu riêng.
+- Các file `docs/Chinh_sach_thuong_NVKD_2026-12.*` và `docs/Huong_dan_tinh_thuong_NVKD*` là tài liệu Word/PDF có từ trước, không được tạo từ các file Markdown này nên sẽ không tự cập nhật; bản mới ở `docs/nhan-vien/` thay thế được chúng.

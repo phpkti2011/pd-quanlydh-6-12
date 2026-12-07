@@ -8,6 +8,7 @@ Mọi việc liên quan đến **hoa hồng, thưởng, hệ số, mốc, chỉ 
 
 - **Tài liệu là nguồn sự thật về quy chế.** Code lệch tài liệu thì dừng lại và hỏi người dùng quy chế nào đúng, đừng tự chọn.
 - **Đổi quy chế thì cập nhật tài liệu trong cùng đợt**: sửa `docs/QUY_CHE_TINH_THUONG.md`, thêm một dòng vào mục "Lịch sử thay đổi quy chế", rồi tạo lại PDF bằng `npm i --no-save marked` (lần đầu) và `node scripts/build_quy_che_pdf.mjs`. Không sửa tay file PDF. Commit cả `.md` lẫn `.pdf`.
+- **Còn 3 tài liệu phát cho nhân viên** ở `docs/nhan-vien/` (Kinh doanh, Sản xuất, Quản lý sản xuất). Đổi quy chế của bộ phận nào thì **sửa luôn file nhân viên của bộ phận đó** và tạo lại PDF (cùng một lệnh ở trên tạo cả 4 file). Tài liệu nhân viên sản xuất cố ý không nhắc khoản trừ sai hỏng, đừng tự thêm vào.
 - Con số cấu hình (mốc, chỉ tiêu, %) nằm trong CSDL, tài liệu chỉ ghi số minh họa. Đừng ghi số thật vào tài liệu như thể là quy tắc cố định.
 
 ## CSDL: Supabase, SQL chạy tay
